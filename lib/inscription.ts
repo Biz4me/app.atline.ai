@@ -98,3 +98,31 @@ export async function creerCompte(input: InscriptionInput): Promise<InscriptionR
 
   return { ok: true, userId: user.id }
 }
+
+/**
+ * Connexion Google : trouve l'utilisateur par e-mail (Google vérifie l'e-mail,
+ * donc on lie au compte existant) sinon le crée — même logique que l'adapter
+ * NextAuth (prénom/nom dérivés du `name`, username auto-généré, e-mail vérifié,
+ * pas de mot de passe). Renvoie l'id de l'utilisateur.
+ */
+export async function trouverOuCreerParGoogle(input: {
+  email: string
+  name?: string | null
+  photo?: string | null
+}): Promise<string> {
+  const email = String(input.email).trim().toLowerCase()
+  const existing = await db.user.findUnique({ where: { email }, select: { id: true } })
+  if (existing) return existing.id
+
+  const parts = String(input.name || "").trim().split(/\s+/).filter(Boolean)
+  const emailLocal = email.split("@")[0]
+  const firstName = titleCase(parts[0] || emailLocal || "Membre")
+  const lastName = titleCase(parts.slice(1).join(" "))
+  const username = await freeUsername(normUsername(`${firstName}${lastName}`) || normUsername(emailLocal) || "membre")
+
+  const user = await db.user.create({
+    data: { email, emailVerified: new Date(), firstName, lastName, username, photoUrl: input.photo ?? null },
+    select: { id: true },
+  })
+  return user.id
+}
