@@ -77,6 +77,7 @@ model User {
   sessions                Session[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
+  mobileRefreshTokens     MobileRefreshToken[]
 
   // Abonnement & parrainage
   subscription          StripeSubscription?
@@ -2908,4 +2909,21 @@ model LeconScript {
   createdAt DateTime @default(now())
   /// 🔴 OBLIGATOIRE ET SANS DÉFAUT EN BASE.
   updatedAt DateTime @updatedAt
+}
+
+/// Jeton de rafraîchissement du flux MOBILE. Opaque côté client ; on n'en stocke
+/// ICI que l'empreinte SHA-256 (jamais la valeur). À rotation : chaque refresh
+/// révoque l'ancien et en émet un nouveau — ce qui permet de révoquer un appareil
+/// sans toucher l'access token (lui, court et sans état). Voir lib/auth-mobile.ts.
+model MobileRefreshToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device    String?
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([userId])
 }
