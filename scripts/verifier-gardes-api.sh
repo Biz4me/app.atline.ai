@@ -74,16 +74,41 @@ MOTIF_SESSION='getServerSession|getToken[[:space:]]*\('
 # que la route, jamais après.
 MOTIF_JETON='INTERNAL_API_SECRET|RELANCE_API_TOKEN|RADAR_SECRET|GMAIL_PUSH_TOKEN|CRON_SECRET|CAL_WEBHOOK_SECRET|x-chatwoot-signature|x-internal-secret|x-cal-signature-256'
 
-ouvertes=(); jeton_hors_liste=(); publiques=(); ok=0; total=0
+# 🔴 LES RECEVEUSES — l'angle mort corrigé le 11 décembre 2026.
+# MOTIF_JETON ci-dessus matche AUSSI les routes qui ÉMETTENT le secret vers le
+# service IA (`headers: { 'x-internal-secret': secret }`), pas seulement celles
+# qui le REÇOIVENT. Et une route qui reçoit le secret ET accepte une session
+# passait par la branche « session » plus bas, comptée conforme SANS qu'on
+# vérifie jamais qu'elle est dans la liste blanche. Sa porte interne (l'appel du
+# proxy mobile V2) prenait alors un 401 du middleware, EN SILENCE : /api/plan/today
+# et /api/atlas/feedback sont partis verts mais muets.
+# Ici on isole les VRAIES receveuses : celles qui LISENT un secret/signature DANS
+# la requête (`headers.get('x-…')`). Le `.get(` est le discriminant — un émetteur
+# écrit une clé d'objet, jamais `.get(`. Une receveuse DOIT être listée, session
+# ou pas. Ajouter l'en-tête ici en même temps que le nouveau mécanisme d'entrée.
+MOTIF_RECEPTION="headers\.get\(['\"][Xx]-(internal-secret|cal-signature|chatwoot-signature|radar-secret|relance-token)"
+
+ouvertes=(); jeton_hors_liste=(); receveuses_hors_liste=(); publiques=(); ok=0; total=0; recept=0
 
 while IFS= read -r f; do
   total=$((total + 1))
   rep="${f%/route.ts}"; rep="${rep%/route.js}"
   url="/${rep#app/}"
 
-  session=0; jeton=0
-  grep -qE "$MOTIF_SESSION" "$f" && session=1
-  grep -qE "$MOTIF_JETON"   "$f" && jeton=1
+  session=0; jeton=0; reception=0
+  grep -qE "$MOTIF_SESSION"   "$f" && session=1
+  grep -qE "$MOTIF_JETON"     "$f" && jeton=1
+  grep -qE "$MOTIF_RECEPTION" "$f" && reception=1
+
+  # 🔴 Contrôle INDÉPENDANT de la classification ci-dessous : une route qui LIT un
+  # secret dans la requête a une porte interne, et le middleware la coupe si elle
+  # n'est pas listée — même si elle accepte AUSSI une session (qui, elle, la
+  # ferait passer pour conforme). C'est précisément l'angle mort du 11 décembre.
+  if [ "$reception" -eq 1 ]; then
+    recept=$((recept + 1))
+    dans_liste "$url" "${A_JETON[@]+"${A_JETON[@]}"}" "${PUBLIQUE[@]+"${PUBLIQUE[@]}"}" \
+      || receveuses_hors_liste+=("$url")
+  fi
 
   if [ "$session" -eq 1 ]; then
     # Se garde elle-même par session : le middleware est sa seconde ligne.
@@ -124,9 +149,17 @@ if [ ${#jeton_hors_liste[@]} -gt 0 ]; then
   echo "       API_A_JETON de $MIDDLEWARE."
 fi
 
-if [ ${#ouvertes[@]} -gt 0 ] || [ ${#jeton_hors_liste[@]} -gt 0 ]; then
+if [ ${#receveuses_hors_liste[@]} -gt 0 ]; then
+  echo "  🔴 ${#receveuses_hors_liste[@]} route(s) qui REÇOIVENT un secret interne, absente(s) de la liste blanche :"
+  printf '      %s\n' "${receveuses_hors_liste[@]}"
+  echo "     → double-porte (session + jeton) : le middleware coupe la porte INTERNE"
+  echo "       EN SILENCE. Les inscrire dans API_A_JETON de $MIDDLEWARE, même si"
+  echo "       elles acceptent aussi une session."
+fi
+
+if [ ${#ouvertes[@]} -gt 0 ] || [ ${#jeton_hors_liste[@]} -gt 0 ] || [ ${#receveuses_hors_liste[@]} -gt 0 ]; then
   exit 1
 fi
 
-echo "  ✅ aucune route d'API sans garde"
+echo "  ✅ aucune route d'API sans garde ($recept réceptrice(s) à jeton interne, toutes listées)"
 exit 0
