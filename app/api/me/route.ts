@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
-import { db } from '@/lib/db'
 import { applyProfilePatch, readProfile } from '@/lib/profile-io'
+import { anonymiserCompte } from '@/lib/supprimer-compte'
 
 export async function GET() {
   const session = await getServerSession(authOptions)
@@ -24,12 +24,16 @@ export async function PATCH(req: Request) {
   return NextResponse.json(r.user)
 }
 
-// Suppression définitive du compte (déclenchée par l'utilisateur, avec confirmation côté UI)
+// Suppression de compte (déclenchée par l'utilisateur, avec confirmation côté UI).
+// 🔴 ANONYMISATION, pas un `user.delete()` : voir `lib/supprimer-compte.ts`.
+// L'ancienne version jetait sur les ~60 relations sans cascade et renvoyait un
+// faux `delete_failed` — le compte n'était JAMAIS supprimé. Logique PARTAGÉE
+// avec le mobile (route interne `/api/internal/compte-supprimer`).
 export async function DELETE() {
   const session = await getServerSession(authOptions)
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   try {
-    await db.user.delete({ where: { id: session.user.id } })
+    await anonymiserCompte(session.user.id)
     return NextResponse.json({ ok: true })
   } catch {
     return NextResponse.json({ error: 'delete_failed' }, { status: 500 })
