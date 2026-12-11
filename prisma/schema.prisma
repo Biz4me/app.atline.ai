@@ -980,6 +980,15 @@ model AtlasMessage {
   role           AtlasRole
   content        String
   qdrantChunks   String[]
+  // 👍 = 1 · 👎 = -1 · null = pas d'avis. Signal utilisateur brut : ÉCRIT dès le
+  // J1 (sinon bouton mort = fausse mesure), le consommateur (mémoire vivante /
+  // vue admin) se branche plus tard sur de l'historique déjà là.
+  feedback       Int?
+  // Enrichissement OPTIONNEL du pouce (modal « commentaire », UI au PROCHAIN passage) :
+  // `feedbackReason` = catégorie choisie, `feedbackNote` = texte libre. Colonnes posées
+  // dès maintenant pour ne toucher la base PARTAGÉE qu'UNE fois, pas deux.
+  feedbackReason String?
+  feedbackNote   String?
   createdAt      DateTime          @default(now())
 }
 

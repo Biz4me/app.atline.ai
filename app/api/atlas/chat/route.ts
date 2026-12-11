@@ -240,6 +240,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Atlas indisponible' }, { status: 502 })
   }
 
+  // Id stable de la réponse, PRÉ-généré : on le grave sur le message sauvé ET on
+  // le renvoie en en-tête `X-Message-Id`, pour que l'écran rattache un 👍/👎 à CE
+  // message. (Le message n'est créé qu'en fin de flux, l'id doit exister avant.)
+  const assistantMessageId = crypto.randomUUID()
+
   // tee : une branche pour le client, une branche consommée côté serveur.
   // La sauvegarde ne dépend PAS du client → si l'utilisateur quitte en plein streaming,
   // la réponse d'Atlas est quand même persistée (le fetch FastAPI continue côté serveur).
@@ -277,7 +282,7 @@ export async function POST(req: NextRequest) {
     try {
       if (full) {
         await db.atlasMessage.create({
-          data: { conversationId: cid, role: 'ASSISTANT', content: full, qdrantChunks: [] },
+          data: { id: assistantMessageId, conversationId: cid, role: 'ASSISTANT', content: full, qdrantChunks: [] },
         })
       }
       // Les PROPOSITIONS d'action survivent au refresh : persistées en messages [[ACTION]]{json},
@@ -345,6 +350,7 @@ export async function POST(req: NextRequest) {
       'Cache-Control': 'no-cache',
       'X-Accel-Buffering': 'no',
       'X-Conversation-Id': cid,
+      'X-Message-Id': assistantMessageId,
     },
   })
 }
