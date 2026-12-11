@@ -65,13 +65,13 @@ async function activeBusinessId(userId: string): Promise<string | null> {
   return first?.id ?? null
 }
 
-export async function GET() {
-  const session = await getServerSession(authOptions)
-  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const userId = session.user.id
-
+// ── LE MOTEUR, appelable par trois portes ──
+// Session web (GET), secret interne + userId (POST, pour le mobile via le proxy V2).
+// Le userId ne vient JAMAIS du client sans le secret. Le GET se contente de
+// résoudre la session puis délègue ici : le web garde EXACTEMENT le même résultat.
+async function calculerPlan(userId: string) {
   const bizId = await activeBusinessId(userId)
-  if (!bizId) return NextResponse.json({ items: [] })
+  if (!bizId) return { items: [] as Cand[], total: 0, objectif: null }
 
   const now = Date.now()
   const [contacts, appts, relances, recentInteractions] = await Promise.all([
@@ -395,9 +395,27 @@ export async function GET() {
       })
     : 0
 
-  return NextResponse.json({
+  return {
     items: plan,
     total: cands.length,
     objectif: hasObjectif && Number.isFinite(objMensuel) ? { mensuel: objMensuel, signed: signedThisMonth } : null,
-  })
+  }
+}
+
+export async function GET() {
+  const session = await getServerSession(authOptions)
+  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  return NextResponse.json(await calculerPlan(session.user.id))
+}
+
+// Porte interne — mobile via le proxy V2 (et l'agent). Même double-porte d'identité
+// que /api/atlas/feedback : secret interne + userId dans le corps, jamais le client seul.
+export async function POST(req: Request) {
+  let body: { userId?: string }
+  try { body = await req.json() } catch { return NextResponse.json({ error: 'bad json' }, { status: 400 }) }
+  const attendu = process.env.INTERNAL_API_SECRET
+  if (!attendu || req.headers.get('x-internal-secret') !== attendu || typeof body.userId !== 'string' || !body.userId) {
+    return NextResponse.json({ error: 'non authentifié' }, { status: 401 })
+  }
+  return NextResponse.json(await calculerPlan(body.userId))
 }
