@@ -20,6 +20,11 @@ import { NextResponse, type NextRequest } from 'next/server'
 const API_PUBLIQUE = [
   '/api/auth/', // NextAuth, inscription, vérification d'e-mail, pseudo
   '/api/booking/', // prise de rendez-vous depuis un lien public
+  // Services PLATEFORME publics (ex-V2, rapatriés déc. 2026) : formation en
+  // lecture (par RANG, publié only, aucun id), audio/timings d'une leçon
+  // partagée. Consommés par le client RN sans session. Chaque route reste
+  // gardienne d'elle-même (résout par rang, ne sert que le publié).
+  '/api/public/',
   '/api/health', // sondé par GitHub Actions et UptimeRobot, sans compte
   '/api/mantras/random', // une phrase affichée avant que la session existe
 ]
@@ -61,7 +66,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/rdv/') ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/brand') ||
-    pathname.match(/\.(png|jpg|svg|ico|webp|webmanifest)$/)
+    pathname.match(/\.(png|jpg|svg|ico|webp|webmanifest|mp4)$/) // mp4 : vidéos d'intro des modules (/modules/mXX.intro.*.mp4), servies à un anonyme
   ) {
     return NextResponse.next()
   }
