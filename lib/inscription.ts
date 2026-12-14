@@ -42,7 +42,7 @@ export type InscriptionInput = {
   ref?: string | null
 }
 
-export type InscriptionResult = { ok: true; userId: string } | { ok: false; status: number; error: string }
+export type InscriptionResult = { ok: true; userId: string; emailEnvoye: boolean } | { ok: false; status: number; error: string }
 
 export async function creerCompte(input: InscriptionInput): Promise<InscriptionResult> {
   const { email, password } = input
@@ -93,10 +93,14 @@ export async function creerCompte(input: InscriptionInput): Promise<InscriptionR
     } catch {}
   }
 
-  // Vérification e-mail DOUCE : on envoie le lien sans bloquer (inerte si Brevo off).
-  await sendVerificationEmail(user.id, cleanEmail, cleanFirst)
+  // Vérification e-mail DOUCE : on envoie le lien sans bloquer (inerte si Brevo off),
+  // mais on NE JETTE PLUS le résultat — un échec d'envoi doit se voir.
+  const emailEnvoye = await sendVerificationEmail(user.id, cleanEmail, cleanFirst)
+  if (!emailEnvoye) {
+    console.warn(`[inscription] e-mail de vérification NON envoyé — user=${user.id} email=${cleanEmail}`)
+  }
 
-  return { ok: true, userId: user.id }
+  return { ok: true, userId: user.id, emailEnvoye }
 }
 
 /**

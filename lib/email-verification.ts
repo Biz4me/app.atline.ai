@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { db } from '@/lib/db'
 import { sendEmail } from '@/lib/brevo'
+import { PUBLIC_URL } from '@/lib/public-url'
 
-const APP_URL = process.env.NEXTAUTH_URL || 'https://app.atline.ai'
 const TTL = 24 * 60 * 60 * 1000 // 24 h
 
 function escapeHtml(s: string): string {
@@ -24,7 +24,7 @@ export async function sendVerificationEmail(userId: string, email: string, first
   try {
     const token = randomBytes(32).toString('hex')
     await db.emailVerificationToken.create({ data: { userId, token, expiresAt: new Date(Date.now() + TTL) } })
-    const url = `${APP_URL}/api/auth/verify-email?token=${token}`
+    const url = `${PUBLIC_URL}/api/auth/verify-email?token=${token}`
     return await sendEmail({ to: email, toName: firstName, subject: 'Confirme ton adresse email', html: verifyHtml(firstName, url) })
   } catch (e) {
     console.error('[email-verification] échec', e)

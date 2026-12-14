@@ -24,5 +24,5 @@ export async function POST(req: Request) {
     issueRefreshToken(r.userId, req.headers.get("user-agent")),
     mobileUser(r.userId),
   ])
-  return NextResponse.json({ accessToken, refreshToken, user }, { status: 201 })
+  return NextResponse.json({ accessToken, refreshToken, user, emailEnvoye: r.emailEnvoye }, { status: 201 })
 }

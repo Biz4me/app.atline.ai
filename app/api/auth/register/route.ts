@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   })
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
 
-  const res = NextResponse.json({ ok: true })
+  const res = NextResponse.json({ ok: true, emailEnvoye: r.emailEnvoye })
   res.cookies.delete("atline_ref")
   return res
 }
