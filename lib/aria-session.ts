@@ -1,3 +1,4 @@
+import { AccessToken, RoomAgentDispatch, RoomConfiguration } from 'livekit-server-sdk'
 import { db } from '@/lib/db'
 import { reconcileFacts, reflect, type ExtractedFact } from '@/lib/atlas-memory'
 
@@ -65,6 +66,34 @@ export async function creerSessionAria(
     select: { id: true },
   })
   return { sessionId: sim.id, scenario, phase }
+}
+
+// ── LE JETON VOCAL (l'appel parlé) ───────────────────────────────────────────
+// L'appel mains-libres réutilise l'agent `aria-simulator` DÉJÀ déployé (le même
+// que le vocal web). On forge l'AccessToken pour la room `aria-<sessionId>` —
+// celle que l'agent reconnaît pour y déposer le transcript en fin d'appel, d'où
+// repart la MESURE (même SimSession, même SimMessage, même débrief). Le DISPATCH
+// explicite est indispensable : sans lui la room reste muette. Pas de quota ici
+// (fidèle au vocal web Aria) ; le plafond viendra avec le reste de l'économie.
+const COULEURS_SIM = new Set(['rouge', 'jaune', 'bleu', 'vert'])
+
+export async function jetonVocalAria(
+  userId: string,
+  sessionId: string,
+  scenario: string,
+  color = 'bleu',
+): Promise<{ token: string; url: string }> {
+  const couleur = COULEURS_SIM.has(color) ? color : 'bleu'
+  const meta = JSON.stringify({ color: couleur, scenario })
+  const at = new AccessToken(process.env.LIVEKIT_API_KEY!, process.env.LIVEKIT_API_SECRET!, {
+    identity: userId,
+    metadata: meta, // secours : l'agent lit le participant si le dispatch manque
+  })
+  at.addGrant({ roomJoin: true, room: `aria-${sessionId}`, canPublish: true, canSubscribe: true })
+  at.roomConfig = new RoomConfiguration({
+    agents: [new RoomAgentDispatch({ agentName: 'aria-simulator', metadata: meta })],
+  })
+  return { token: await at.toJwt(), url: process.env.LIVEKIT_URL! }
 }
 
 // ── UN TOUR (écrit) ──────────────────────────────────────────────────────────
@@ -249,10 +278,21 @@ export async function debriefAria(
 
   const score = typeof data.score === 'number' ? Math.max(0, Math.min(100, Math.round(data.score))) : null
   const { score: _s, ...feedback } = data
-  await db.simSession.update({ where: { id: sessionId }, data: { score, feedback: JSON.stringify(feedback) } })
+
+  // 🔴 UN APPEL ABANDONNÉ N'EST PAS UNE MESURE (parité avec le vocal web).
+  // En dessous de trois allers-retours (6 répliques), rien ne s'est joué qu'on
+  // puisse juger : on rend bien un bilan — il explique au moins que c'était
+  // court — mais il ne DÉPLACE AUCUNE jauge. Décrocher puis raccrocher ne doit
+  // pas faire chuter une moyenne, et en vocal ce cas est fréquent.
+  const assezLong = sim.messages.length >= 6
+  const { competences: _grille, ...sansGrille } = feedback as Record<string, unknown>
+  const retenu = assezLong ? score : null
+  const rendu = assezLong ? feedback : { ...sansGrille, tropCourt: true }
+  await db.simSession.update({ where: { id: sessionId }, data: { score: retenu, feedback: JSON.stringify(rendu) } })
 
   // ── La grille : un score PAR compétence, et le niveau de l'utilisateur qui bouge ──
-  const grille = (Array.isArray(data.competences) ? data.competences : []) as {
+  // (seulement si l'échange a été assez long pour mesurer quelque chose).
+  const grille = (assezLong && Array.isArray(data.competences) ? data.competences : []) as {
     id?: unknown
     score?: unknown
     observation?: unknown
@@ -306,7 +346,7 @@ export async function debriefAria(
         'user',
         user?.firstName ?? '',
         prefs?.atlasProfile ?? '',
-        `Entraînement Aria (simulation ${sim.characterId}, étape ${sim.phase.toLowerCase()}) — score ${score ?? '?'} sur 100.\nBilan : ${resume}\nAxes à travailler : ${axes || 'aucun'}`,
+        `Entraînement Aria (simulation ${sim.characterId}, étape ${sim.phase.toLowerCase()}) — score ${retenu ?? '?'} sur 100.\nBilan : ${resume}\nAxes à travailler : ${axes || 'aucun'}`,
       )
       if (profile) {
         await db.userPreferences.upsert({
@@ -320,5 +360,5 @@ export async function debriefAria(
     }
   })()
 
-  return { ok: true, data: { score, ...(await avecLibelles(feedback)) } }
+  return { ok: true, data: { score: retenu, ...(await avecLibelles(rendu)) } }
 }
