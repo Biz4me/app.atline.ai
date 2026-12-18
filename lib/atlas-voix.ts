@@ -1,5 +1,12 @@
 import { AccessToken, RoomAgentDispatch, RoomConfiguration } from "livekit-server-sdk"
 import { db } from "@/lib/db"
+import {
+  VOIX_DORIAN,
+  VOIX_SOLENE,
+  voixActiveCoach,
+  genreDeVoix,
+  type VoixGenre,
+} from "@/lib/voix-catalogue"
 
 /**
  * LE COACHING PARLÉ — logique partagée web + mobile.
@@ -110,8 +117,6 @@ export type SessionVoix =
 // active, forge le jeton LiveKit avec DISPATCH EXPLICITE de `atlas-coach`
 // (sans ce bloc la room reste muette). `ok:false` = quota atteint (429).
 export async function creerSessionVoix(userId: string, voixDemandee: unknown): Promise<SessionVoix> {
-  const voix = VOIX.has(voixDemandee as string) ? (voixDemandee as string) : "dorian"
-
   // La consommation est écrite par l'agent à la FERMETURE : une session en cours
   // n'y est pas encore, d'où le garde-fou côté agent qui coupe au temps restant.
   const { dose, resteSemaine, restant } = await etatDuQuota(userId)
@@ -134,13 +139,25 @@ export async function creerSessionVoix(userId: string, voixDemandee: unknown): P
   // Société active : scope le RAG d'Atlas sur sa société, comme à l'écrit.
   const prefs = await db.userPreferences.findUnique({
     where: { userId },
-    select: { activeCompanyId: true },
+    select: { activeCompanyId: true, coachGenre: true, coachVoixHomme: true, coachVoixFemme: true },
   })
   let mlmActif = ""
   const biz = prefs?.activeCompanyId
     ? await db.userMlmBusiness.findFirst({ where: { id: prefs.activeCompanyId, userId }, select: { mlmName: true } })
     : await db.userMlmBusiness.findFirst({ where: { userId }, orderBy: { position: "asc" }, select: { mlmName: true } })
   if (biz?.mlmName) mlmActif = biz.mlmName
+
+  // LA VOIX DU COACH = le RÉGLAGE de l'utilisateur (genre actif → voix du genre),
+  // avec repli Dorian/Solène. Un override explicite "dorian"/"solene" (ancien
+  // bouton web) reste accepté comme simple bascule de genre. On passe l'id
+  // Cartesia RÉSOLU : l'agent l'applique tel quel (comme la voix d'un prospect
+  // pour Aria). Rien ne touche la mécanique d'Aria — on lit juste le réglage.
+  const voix =
+    voixDemandee === "solene"
+      ? prefs?.coachVoixFemme || VOIX_SOLENE
+      : voixDemandee === "dorian"
+        ? prefs?.coachVoixHomme || VOIX_DORIAN
+        : voixActiveCoach(prefs ?? {})
 
   // `secondesRestantes` voyage avec le reste : c'est l'agent qui coupera, parce
   // que lui seul sait quand la session se termine vraiment.
@@ -168,4 +185,47 @@ export async function creerSessionVoix(userId: string, voixDemandee: unknown): P
     doseSemaine: dose.semaine,
     doseJour: dose.jour,
   }
+}
+
+// ── LE RÉGLAGE DE LA VOIX DU COACH ──────────────────────────────────────────
+// Un réglage de configuration, comme l'accent ou le thème : quel genre de coach
+// (homme/femme) et quelle voix pour chaque genre. Persisté sur UserPreferences,
+// donc il survit à une réinstallation de l'app.
+
+export type ConfigVoixCoach = { genre: VoixGenre; voixHomme: string; voixFemme: string }
+
+/** Le réglage actuel, repli Dorian/Solène quand rien n'a été choisi. */
+export async function configVoix(userId: string): Promise<ConfigVoixCoach> {
+  const p = await db.userPreferences.findUnique({
+    where: { userId },
+    select: { coachGenre: true, coachVoixHomme: true, coachVoixFemme: true },
+  })
+  return {
+    genre: p?.coachGenre === "femme" ? "femme" : "homme",
+    voixHomme: p?.coachVoixHomme || VOIX_DORIAN,
+    voixFemme: p?.coachVoixFemme || VOIX_SOLENE,
+  }
+}
+
+/**
+ * Applique un changement de réglage et renvoie l'état résultant. Validation :
+ * - `genre` ∈ {homme, femme} ;
+ * - chaque fente n'accepte qu'une voix de SON genre (on ne met pas une voix
+ *   féminine derrière le coach masculin).
+ * Upsert car la ligne de préférences peut ne pas exister encore.
+ */
+export async function setConfigVoix(
+  userId: string,
+  patch: { genre?: unknown; voixHomme?: unknown; voixFemme?: unknown },
+): Promise<ConfigVoixCoach> {
+  const data: { coachGenre?: string; coachVoixHomme?: string; coachVoixFemme?: string } = {}
+  if (patch.genre === "homme" || patch.genre === "femme") data.coachGenre = patch.genre
+  if (typeof patch.voixHomme === "string" && genreDeVoix(patch.voixHomme) === "homme") data.coachVoixHomme = patch.voixHomme
+  if (typeof patch.voixFemme === "string" && genreDeVoix(patch.voixFemme) === "femme") data.coachVoixFemme = patch.voixFemme
+  await db.userPreferences.upsert({
+    where: { userId },
+    update: data,
+    create: { userId, ...data },
+  })
+  return configVoix(userId)
 }

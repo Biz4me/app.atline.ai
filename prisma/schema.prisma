@@ -184,6 +184,14 @@ model UserPreferences {
   // quand le niveau remonte ou redescend : on ne remet pas des roulettes à
   // quelqu'un qui vient de les enlever.
   aides           Json?
+  // Réglage de la VOIX DU COACH (comme l'accent ou le thème clair/sombre) : le
+  // genre actif + la voix Cartesia choisie pour CHAQUE genre. Null → repli sur
+  // Dorian/Solène côté serveur, donc un compte existant ne change pas. Le
+  // catalogue (les 25 voix, partagé en lecture avec Aria) vit hors base ; ici on
+  // ne garde que l'id Cartesia choisi.
+  coachGenre      String    @default("homme") // "homme" | "femme"
+  coachVoixHomme  String? // id Cartesia de la voix du coach masculin
+  coachVoixFemme  String? // id Cartesia de la voix du coach féminin
 }
 
 enum Plan {
