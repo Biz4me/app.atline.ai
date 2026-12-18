@@ -1,6 +1,7 @@
 import { AccessToken, RoomAgentDispatch, RoomConfiguration } from 'livekit-server-sdk'
 import { db } from '@/lib/db'
 import { reconcileFacts, reflect, type ExtractedFact } from '@/lib/atlas-memory'
+import { genreDe, voixDuProspect, type Genre } from '@/lib/voix-aria'
 
 /**
  * LE CŒUR DE LA PRATIQUE (Aria) — une seule logique, appelée par le web
@@ -84,10 +85,32 @@ export async function jetonVocalAria(
   color = 'bleu',
 ): Promise<{ token: string; url: string }> {
   const couleur = COULEURS_SIM.has(color) ? color : 'bleu'
-  const meta = JSON.stringify({ color: couleur, scenario })
+
+  // La voix du prospect joué : tirée dans les 25 voix saved selon le GENRE du
+  // contact lié, et SEMÉE sur son identité → même prospect, même voix à chaque
+  // appel (cf. lib/voix-aria). Le web fait pareil dans /api/livekit-token ; on
+  // ne duplique pas la règle, on l'appelle. Sans contact : seed = session
+  // (variété, sans mémoire). L'agent lit `voice_id` dans la metadata participant.
+  let genre: Genre | null = null
+  let contactId: string | null = null
+  const sim = await db.simSession.findFirst({
+    where: { id: sessionId, userId },
+    select: { pipelineContactId: true },
+  })
+  if (sim?.pipelineContactId) {
+    contactId = sim.pipelineContactId
+    const c = await db.contact.findFirst({
+      where: { id: sim.pipelineContactId, userId },
+      select: { gender: true },
+    })
+    genre = genreDe(c?.gender)
+  }
+  const voiceId = voixDuProspect({ genre, seed: contactId ?? sessionId })
+
+  const meta = JSON.stringify({ color: couleur, scenario, ...(voiceId ? { voice_id: voiceId } : {}) })
   const at = new AccessToken(process.env.LIVEKIT_API_KEY!, process.env.LIVEKIT_API_SECRET!, {
     identity: userId,
-    metadata: meta, // secours : l'agent lit le participant si le dispatch manque
+    metadata: meta, // l'agent lit color/scenario/voice_id ICI (metadata participant)
   })
   at.addGrant({ roomJoin: true, room: `aria-${sessionId}`, canPublish: true, canSubscribe: true })
   at.roomConfig = new RoomConfiguration({
