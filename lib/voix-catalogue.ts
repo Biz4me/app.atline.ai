@@ -1,4 +1,4 @@
-import { readFileSync } from "fs"
+import { readFileSync, statSync } from "fs"
 
 /**
  * LE CATALOGUE DES VOIX DU COACH — les 25 voix choisies à l'oreille (13
@@ -12,6 +12,19 @@ import { readFileSync } from "fs"
  */
 
 const CATALOGUE = "/opt/atline/data/voix-prospects-cartesia.json"
+const SAMPLES = "/opt/atline/data/voix-samples"
+
+// Cache-buster : l'URL d'échantillon est fixe (`?id=`) et servie `immutable`
+// 24 h. Si on régénère un MP3 (même nom), l'app garderait l'ancien. On suffixe
+// la date de modif du fichier : régénérer => `v=` change => URL neuve => fraîche,
+// et `immutable` redevient correct (chaque version a son URL).
+function versionEchantillon(id: string): number {
+  try {
+    return Math.floor(statSync(`${SAMPLES}/${id}.mp3`).mtimeMs)
+  } catch {
+    return 0
+  }
+}
 
 export type VoixGenre = "homme" | "femme"
 
@@ -81,7 +94,7 @@ export function catalogueVoix(): VoixCoach[] {
     prenom: v.name?.trim() || "Voix",
     genre: v.gender === "masculine" ? "homme" : "femme",
     trait: TRAITS_FR[v.id] ?? (v.tagline?.trim() || ""),
-    echantillon: `/api/public/voix/echantillon?id=${v.id}`,
+    echantillon: `/api/public/voix/echantillon?id=${v.id}&v=${versionEchantillon(v.id)}`,
   }))
 }
 
