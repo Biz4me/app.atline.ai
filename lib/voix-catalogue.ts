@@ -91,7 +91,9 @@ function brut(): VoixSaved[] {
 export function catalogueVoix(): VoixCoach[] {
   return brut().map((v) => ({
     id: v.id,
-    prenom: v.name?.trim() || "Voix",
+    // Prénom affiché : on retire un initial de désambiguïsation en fin de nom
+    // (« Maëlle B » → « Maëlle ») — même règle que la génération des échantillons.
+    prenom: (v.name?.trim() || "Voix").replace(/\s+[A-Z]$/, ""),
     genre: v.gender === "masculine" ? "homme" : "femme",
     trait: TRAITS_FR[v.id] ?? (v.tagline?.trim() || ""),
     echantillon: `/api/public/voix/echantillon?id=${v.id}&v=${versionEchantillon(v.id)}`,
