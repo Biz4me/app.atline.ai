@@ -150,3 +150,104 @@ export async function publierTexte(
   const d = (json ?? {}) as ResultatPublication
   return { success: !!d.success, results: d.results ?? {}, usage: d.usage }
 }
+
+// ─── STATISTIQUES (lecture seule) ────────────────────────────────────────────
+// Trois lectures, trois chemins Upload-Post distincts (l'API ne nomme pas le
+// profil pareil partout) : analytics de COMPTE sur /api/analytics/<username>,
+// publications sur /uploadposts/post-analytics/cached?user=, audience sur
+// /uploadposts/audience?user=. Tout reste cote serveur ; le mobile ne voit que
+// le resultat deja mis en forme.
+
+// Plateformes dont l'endpoint analytics de compte accepte le nom (les autres,
+// ex. discord/nostr, renverraient un « non supporte » par reseau).
+const ANALYTICS_OK = new Set([
+  "instagram",
+  "tiktok",
+  "linkedin",
+  "facebook",
+  "x",
+  "youtube",
+  "threads",
+  "pinterest",
+  "bluesky",
+  "google_business",
+  "telegram",
+  "mastodon",
+])
+
+export type StatsCompte = {
+  profilExiste: boolean
+  plateformes: string[]
+  parReseau: Record<string, Record<string, unknown>>
+}
+
+/**
+ * Analytics de COMPTE (vue d'ensemble) : followers/reach/vues/likes… par reseau,
+ * uniquement pour les reseaux CONNECTES que l'endpoint analytics accepte. Un 200
+ * peut contenir des erreurs PAR reseau (reauth, non supporte) : on les laisse
+ * passer telles quelles, l'ecran « Statut des donnees » les montre honnetement.
+ */
+export async function statsCompte(userId: string): Promise<StatsCompte> {
+  const { profilExiste, reseaux } = await comptesConnectes(userId)
+  if (!profilExiste) return { profilExiste: false, plateformes: [], parReseau: {} }
+  const plateformes = reseaux.map((r) => r.plateforme).filter((p) => ANALYTICS_OK.has(p))
+  if (plateformes.length === 0) return { profilExiste: true, plateformes: [], parReseau: {} }
+  const { status, json } = await appelJson(
+    "GET",
+    `/api/analytics/${encodeURIComponent(profilUser(userId))}?platforms=${encodeURIComponent(plateformes.join(","))}`,
+  )
+  if (status !== 200) throw new Error(`Upload-Post analytics: HTTP ${status} ${JSON.stringify(json)}`)
+  return { profilExiste: true, plateformes, parReseau: (json ?? {}) as Record<string, Record<string, unknown>> }
+}
+
+export type PublicationStat = {
+  post_id?: string
+  platform?: string
+  date?: string
+  captured_at?: string
+  metrics?: Record<string, unknown>
+  post_url?: string
+  media_type?: string
+  upload_timestamp?: string
+}
+
+/**
+ * Publications recentes AVEC leurs metriques. Lecture du CACHE Upload-Post
+ * (pas de limite de debit, contrairement aux lectures « live »). `metrics` varie
+ * selon la plateforme : on passe l'objet tel quel.
+ */
+export async function publicationsRecentes(
+  userId: string,
+  limit = 50,
+  platform?: string,
+): Promise<{ publications: PublicationStat[]; aEncore: boolean }> {
+  const q = new URLSearchParams({ user: profilUser(userId), limit: String(Math.min(Math.max(limit, 1), 200)) })
+  if (platform) q.set("platform", platform)
+  const { status, json } = await appelJson("GET", `/api/uploadposts/post-analytics/cached?${q.toString()}`)
+  if (status !== 200) throw new Error(`Upload-Post post-analytics/cached: HTTP ${status} ${JSON.stringify(json)}`)
+  const d = (json ?? {}) as { posts?: PublicationStat[]; has_more?: boolean }
+  return { publications: Array.isArray(d.posts) ? d.posts : [], aEncore: d.has_more === true }
+}
+
+export type Audience = {
+  disponible: boolean
+  raison?: string
+  donnees?: Record<string, unknown>
+}
+
+/**
+ * Audience (demographie). TikTok SEUL aujourd'hui cote Upload-Post : un autre
+ * reseau renvoie 400 `platform_not_supported`. On transforme les refus connus
+ * (400/404/409) en `disponible:false` + raison, pour un etat vide honnete plutot
+ * qu'une erreur.
+ */
+export async function audience(userId: string, platform = "tiktok"): Promise<Audience> {
+  const q = new URLSearchParams({ platform, user: profilUser(userId) })
+  const { status, json } = await appelJson("GET", `/api/uploadposts/audience?${q.toString()}`)
+  if (status === 200) return { disponible: true, donnees: (json ?? {}) as Record<string, unknown> }
+  if (status === 400 || status === 404 || status === 409) {
+    const raison = (json as { error_code?: string })?.error_code ?? `http_${status}`
+    return { disponible: false, raison }
+  }
+  throw new Error(`Upload-Post audience: HTTP ${status} ${JSON.stringify(json)}`)
+}
