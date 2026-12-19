@@ -251,3 +251,119 @@ export async function audience(userId: string, platform = "tiktok"): Promise<Aud
   }
   throw new Error(`Upload-Post audience: HTTP ${status} ${JSON.stringify(json)}`)
 }
+
+// ─── CALENDRIER (programmation + historique) ─────────────────────────────────
+// Upload-Post n'a PAS d'endpoint unique « tous les posts » : on fusionne deux
+// lectures — /uploadposts/schedule (à venir, pas de statut = tous « programmés »)
+// et /uploadposts/history (publiés/échecs). Programmer = `scheduled_date` sur
+// /upload_text (pas d'endpoint dédié). Tout reste cote serveur.
+
+export type Evenement = {
+  id: string
+  dateIso: string
+  statut: "programme" | "publie" | "echec"
+  plateformes: string[]
+  titre: string
+  mediaType: string
+  url: string | null
+}
+
+/** Programme un post TEXTE à une date FUTURE (ISO-8601 ; UTC sauf `timezone`). */
+export async function programmerTexte(
+  userId: string,
+  texte: string,
+  plateformes: string[],
+  dateIso: string,
+  timezone?: string,
+): Promise<{ success: boolean; jobId: string | null; scheduledDate: string | null }> {
+  const champs: Record<string, string | string[]> = {
+    user: profilUser(userId),
+    "platform[]": plateformes,
+    title: texte,
+    scheduled_date: dateIso,
+  }
+  if (timezone) champs.timezone = timezone
+  const { status, json } = await appelForm("/api/upload_text", champs)
+  if (status !== 200 && status !== 202) throw new Error(`Upload-Post schedule upload_text: HTTP ${status} ${JSON.stringify(json)}`)
+  const d = (json ?? {}) as { success?: boolean; job_id?: string; scheduled_date?: string }
+  return { success: d.success !== false, jobId: d.job_id ?? null, scheduledDate: d.scheduled_date ?? null }
+}
+
+// Posts PROGRAMMÉS (pending) sur la fenêtre. Pas de statut → tous « programme ».
+async function postsProgrammes(userId: string, fromIso: string, toIso: string): Promise<Evenement[]> {
+  const q = new URLSearchParams({ profile_username: profilUser(userId), from: fromIso, to: toIso })
+  const { status, json } = await appelJson("GET", `/api/uploadposts/schedule?${q.toString()}`)
+  if (status !== 200) return []
+  const arr = (json as { scheduled_posts?: unknown[] })?.scheduled_posts
+  if (!Array.isArray(arr)) return []
+  return arr
+    .map((x) => {
+      const o = x as Record<string, unknown>
+      return {
+        id: String(o.job_id ?? ""),
+        dateIso: typeof o.scheduled_date === "string" ? o.scheduled_date : "",
+        statut: "programme" as const,
+        plateformes: Array.isArray(o.platforms) ? (o.platforms as string[]) : [],
+        titre: typeof o.title === "string" ? o.title : "",
+        mediaType: typeof o.post_type === "string" ? o.post_type : "",
+        url: null,
+      }
+    })
+    .filter((e) => e.dateIso)
+}
+
+// Historique PUBLIÉ/ÉCHEC. Les lignes sont PAR plateforme → on REGROUPE par
+// request_id (ou job_id, ou timestamp+titre) pour une entrée de calendrier par post.
+async function historiquePosts(userId: string, start: string, end: string): Promise<Evenement[]> {
+  const q = new URLSearchParams({ profile_username: profilUser(userId), start, end, limit: "100" })
+  const { status, json } = await appelJson("GET", `/api/uploadposts/history?${q.toString()}`)
+  if (status !== 200) return []
+  const rows = (json as { history?: unknown[] })?.history
+  if (!Array.isArray(rows)) return []
+  const groupes = new Map<string, { ev: Evenement; ok: boolean }>()
+  for (const r of rows) {
+    const o = r as Record<string, unknown>
+    const ts = typeof o.upload_timestamp === "string" ? o.upload_timestamp : ""
+    const titre = typeof o.post_title === "string" ? o.post_title : ""
+    const cle = String(o.request_id ?? o.job_id ?? `${ts}|${titre}`)
+    const plat = typeof o.platform === "string" ? o.platform : ""
+    const ok = o.success === true
+    const url = typeof o.post_url === "string" ? o.post_url : null
+    const g = groupes.get(cle)
+    if (g) {
+      if (plat && !g.ev.plateformes.includes(plat)) g.ev.plateformes.push(plat)
+      if (ok) g.ok = true
+      if (ok && url && !g.ev.url) g.ev.url = url
+    } else {
+      groupes.set(cle, {
+        ok,
+        ev: {
+          id: cle,
+          dateIso: ts,
+          statut: "publie",
+          plateformes: plat ? [plat] : [],
+          titre,
+          mediaType: typeof o.media_type === "string" ? o.media_type : "",
+          url: ok ? url : null,
+        },
+      })
+    }
+  }
+  return [...groupes.values()].map(({ ev, ok }) => ({ ...ev, statut: ok ? ("publie" as const) : ("echec" as const) })).filter((e) => e.dateIso)
+}
+
+/** Vue calendrier d'un mois : programmés + historique fusionnés, triés par date. */
+export async function calendrier(userId: string, from: string, to: string): Promise<{ evenements: Evenement[] }> {
+  const [prog, hist] = await Promise.all([
+    postsProgrammes(userId, `${from}T00:00:00Z`, `${to}T23:59:59Z`),
+    historiquePosts(userId, from, to),
+  ])
+  const evenements = [...prog, ...hist].sort((a, b) => a.dateIso.localeCompare(b.dateIso))
+  return { evenements }
+}
+
+/** Annule un post programmé (et libère ses crédits). */
+export async function annulerProgramme(jobId: string): Promise<boolean> {
+  const { status } = await appelJson("DELETE", `/api/uploadposts/schedule/${encodeURIComponent(jobId)}`)
+  return status === 200
+}
