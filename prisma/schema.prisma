@@ -122,6 +122,7 @@ model User {
   socialInboxItems SocialInboxItem[]
   campaigns        Campaign[]
   leads            Lead[]
+  contentProfiles  ContentProfile[]
 
   // Forum
   forumThreads   ForumThread[]
@@ -192,6 +193,25 @@ model UserPreferences {
   coachGenre      String    @default("homme") // "homme" | "femme"
   coachVoixHomme  String? // id Cartesia de la voix du coach masculin
   coachVoixFemme  String? // id Cartesia de la voix du coach féminin
+}
+
+// 🔴 PROFIL DE CONTENU — metadonnee Atline des DEUX profils du lieu Contenu :
+// l'OFFRE (ce que le distributeur vend, `type` = produit|service) et le PARTENAIRE
+// (attirer son equipe, `type` = null). Les comptes sociaux connectes vivent cote
+// Upload-Post (profil keye par nature), PAS ici : cette table ne garde que ce
+// qu'Upload-Post ne sait pas stocker — le type d'offre et le nom choisis.
+model ContentProfile {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nature    String // "offre" | "partenaire"
+  type      String? // "produit" | "service" (null pour un profil partenaire)
+  nom       String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, nature])
+  @@index([userId])
 }
 
 enum Plan {

@@ -8,12 +8,15 @@ import { lienConnexion } from "@/lib/upload-post"
  * GET — cree le profil Upload-Post du distributeur si besoin, puis renvoie une
  * `url` de page hebergee (floquee Atline, 48h) qu'il ouvre pour brancher ses
  * reseaux en OAuth. Le mobile l'ouvre dans un onglet systeme et revient.
+ * 🔴 `?nature=offre|partenaire` cible le profil concerne (chacun a son jeu de
+ * comptes). Defaut `offre` = profil historique → les appels existants ne changent pas.
  */
 export async function GET(req: Request) {
   const userId = await userIdFromBearer(req)
   if (!userId) return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+  const nature = new URL(req.url).searchParams.get("nature") === "partenaire" ? "partenaire" : "offre"
   try {
-    const url = await lienConnexion(userId)
+    const url = await lienConnexion(userId, nature)
     return NextResponse.json({ url })
   } catch {
     return NextResponse.json({ error: "Lien de connexion indisponible." }, { status: 502 })

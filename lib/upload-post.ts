@@ -19,9 +19,15 @@ function cle(): string {
   return k
 }
 
-/** Nom de profil Upload-Post deterministe pour un user Atline. */
-export function profilUser(userId: string): string {
-  return `atl_${userId}`
+// 🔴 DEUX profils de contenu par user : son OFFRE (ce qu'il vend) et son
+// PARTENAIRE (attirer son equipe), chacun = un profil Upload-Post DISTINCT (jeu de
+// comptes connectes a lui). `offre` reste le profil HISTORIQUE `atl_<userId>` :
+// retro-compatible, aucune connexion existante n'est orpheline.
+export type NatureProfil = "offre" | "partenaire"
+
+/** Nom de profil Upload-Post deterministe pour un user Atline et une nature. */
+export function profilUser(userId: string, nature: NatureProfil = "offre"): string {
+  return nature === "partenaire" ? `atl_${userId}_part` : `atl_${userId}`
 }
 
 type Reponse = { status: number; json: unknown }
@@ -79,12 +85,13 @@ export type ReseauConnecte = {
  */
 export async function comptesConnectes(
   userId: string,
+  nature: NatureProfil = "offre",
 ): Promise<{ profilExiste: boolean; reseaux: ReseauConnecte[] }> {
   const { status, json } = await appelJson("GET", "/api/uploadposts/users")
   if (status !== 200) throw new Error(`Upload-Post /users: HTTP ${status}`)
   const profils = (json as { profiles?: Array<{ username?: string; social_accounts?: Record<string, unknown> }> })
     ?.profiles ?? []
-  const p = profils.find((x) => x?.username === profilUser(userId))
+  const p = profils.find((x) => x?.username === profilUser(userId, nature))
   if (!p) return { profilExiste: false, reseaux: [] }
   const comptes = p.social_accounts ?? {}
   const reseaux: ReseauConnecte[] = []
@@ -101,9 +108,9 @@ export async function comptesConnectes(
   return { profilExiste: true, reseaux }
 }
 
-/** Cree le profil du user s'il n'existe pas (409 = deja la, OK). */
-export async function assurerProfil(userId: string): Promise<void> {
-  const { status, json } = await appelJson("POST", "/api/uploadposts/users", { username: profilUser(userId) })
+/** Cree le profil du user (pour une nature) s'il n'existe pas (409 = deja la, OK). */
+export async function assurerProfil(userId: string, nature: NatureProfil = "offre"): Promise<void> {
+  const { status, json } = await appelJson("POST", "/api/uploadposts/users", { username: profilUser(userId, nature) })
   if (status === 200 || status === 201 || status === 409) return
   throw new Error(`Upload-Post create_user: HTTP ${status} ${JSON.stringify(json)}`)
 }
@@ -114,10 +121,10 @@ export async function assurerProfil(userId: string): Promise<void> {
  * 🔴 `connect_title` sert AUSSI de nom du responsable RGPD sur la page -> on y
  * met le NOM de la marque (« Atline »), pas une phrase d'action.
  */
-export async function lienConnexion(userId: string): Promise<string> {
-  await assurerProfil(userId)
+export async function lienConnexion(userId: string, nature: NatureProfil = "offre"): Promise<string> {
+  await assurerProfil(userId, nature)
   const { status, json } = await appelJson("POST", "/api/uploadposts/users/generate-jwt", {
-    username: profilUser(userId),
+    username: profilUser(userId, nature),
     language: "fr",
     connect_title: "Atline",
     connect_description: "Branche tes comptes pour publier depuis ton coach Atline.",
