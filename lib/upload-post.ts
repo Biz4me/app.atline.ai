@@ -367,3 +367,230 @@ export async function annulerProgramme(jobId: string): Promise<boolean> {
   const { status } = await appelJson("DELETE", `/api/uploadposts/schedule/${encodeURIComponent(jobId)}`)
   return status === 200
 }
+
+// ─── RÉACTIONS : commentaires · messages (DMs) · réponses auto ────────────────
+// Les formes de réponse d'Upload-Post varient beaucoup par plateforme : on lit
+// défensivement (clés alternatives), et chaque fonction renvoie un défaut sûr sur
+// échec. La clé reste côté serveur ; le mobile passe par /social/*.
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "")
+
+export type CommentaireSocial = { id: string; auteur: string; texte: string; dateIso: string }
+
+/** Commentaires d'une publication (platform + post_id de l'historique). */
+export async function commentaires(userId: string, platform: string, postId: string): Promise<CommentaireSocial[]> {
+  const q = new URLSearchParams({ platform, user: profilUser(userId), post_id: postId, limit: "50" })
+  const { status, json } = await appelJson("GET", `/api/uploadposts/comments?${q.toString()}`)
+  if (status !== 200) return []
+  const arr = (json as { comments?: unknown[] })?.comments
+  if (!Array.isArray(arr)) return []
+  return arr
+    .map((x) => {
+      const o = x as Record<string, unknown>
+      const u = (o.user ?? o.author ?? {}) as Record<string, unknown>
+      return {
+        id: str(o.id),
+        auteur: str(u.username) || str(u.handle) || str(u.display_name) || "—",
+        texte: str(o.text),
+        dateIso: str(o.timestamp) || str(o.created_at) || "",
+      }
+    })
+    .filter((c) => c.id)
+}
+
+/** Répond à un commentaire (commentId), ou commente la publication (postId seul). */
+export async function repondreCommentaire(
+  userId: string,
+  platform: string,
+  message: string,
+  commentId?: string,
+  postId?: string,
+): Promise<{ success: boolean; id: string | null }> {
+  const corps: Record<string, string> = { platform, user: profilUser(userId), message }
+  if (commentId) corps.comment_id = commentId
+  if (postId) corps.post_id = postId // TikTok exige post_id même pour une réponse
+  const { status, json } = await appelJson("POST", "/api/uploadposts/comments/create", corps)
+  if (status !== 200 && status !== 201) return { success: false, id: null }
+  const d = (json ?? {}) as { success?: boolean; id?: string; result?: { comment_id?: string } }
+  return { success: d.success !== false, id: d.id ?? d.result?.comment_id ?? null }
+}
+
+export type PostPublie = { platform: string; postId: string; titre: string; url: string | null; dateIso: string }
+
+/** Publications réussies des 60 derniers jours AVEC leur platform_post_id. */
+export async function postsPublies(userId: string): Promise<PostPublie[]> {
+  const fin = new Date()
+  const debut = new Date(fin.getTime() - 60 * 24 * 3600 * 1000)
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const q = new URLSearchParams({ profile_username: profilUser(userId), status: "success", start: iso(debut), end: iso(fin), limit: "50" })
+  const { status, json } = await appelJson("GET", `/api/uploadposts/history?${q.toString()}`)
+  if (status !== 200) return []
+  const rows = (json as { history?: unknown[] })?.history
+  if (!Array.isArray(rows)) return []
+  return rows
+    .map((r) => {
+      const o = r as Record<string, unknown>
+      return {
+        platform: str(o.platform),
+        postId: str(o.platform_post_id),
+        titre: str(o.post_title) || str(o.post_caption),
+        url: str(o.post_url) || null,
+        dateIso: str(o.upload_timestamp),
+      }
+    })
+    .filter((p) => p.platform && p.postId)
+}
+
+export type MessageDM = { id: string; deMoi: boolean; texte: string; dateIso: string }
+export type ConversationSocial = {
+  id: string
+  plateforme: string
+  participantId: string
+  participant: string
+  dernier: string
+  nonLu: boolean
+  dateIso: string
+  messages: MessageDM[]
+}
+
+const DM_OK = new Set(["instagram", "facebook", "bluesky", "telegram", "whatsapp"])
+
+function partsDe(conv: Record<string, unknown>): unknown[] {
+  return ((conv.participants as { data?: unknown[] })?.data ?? conv.members ?? []) as unknown[]
+}
+
+function messagesDe(conv: Record<string, unknown>): MessageDM[] {
+  const md = conv.messages as unknown
+  const liste = Array.isArray(md) ? md : Array.isArray((md as { data?: unknown[] })?.data) ? (md as { data: unknown[] }).data : []
+  const parts = partsDe(conv)
+  const moi = parts.find((p) => (p as Record<string, unknown>)?.is_me === true) as Record<string, unknown> | undefined
+  const monId = moi ? str(moi.id) || str(moi.did) || str(moi.username) : ""
+  return (liste as unknown[])
+    .map((m) => {
+      const o = m as Record<string, unknown>
+      const dir = str(o.direction)
+      const from = (o.from ?? o.sender ?? {}) as Record<string, unknown>
+      const fromId = str(from.id) || str(from.did) || str(from.username) || str(o.sender_did)
+      return {
+        id: str(o.id) || str(o.message_id) || `${str(o.created_time)}${fromId}`,
+        deMoi: dir ? dir === "out" : monId ? fromId === monId : false,
+        texte: str(o.message) || str(o.text),
+        dateIso: str(o.created_time) || str(o.sent_at) || str(o.timestamp) || "",
+      }
+    })
+    .filter((m) => m.texte || m.id)
+    .sort((a, b) => a.dateIso.localeCompare(b.dateIso))
+}
+
+function participantDe(conv: Record<string, unknown>): { id: string; nom: string } {
+  const parts = partsDe(conv)
+  const autre = (parts.find((p) => (p as Record<string, unknown>)?.is_me !== true) ?? parts[0]) as Record<string, unknown> | undefined
+  const p = autre ?? {}
+  const id = str(p.id) || str(p.did) || str(p.handle) || str(p.username)
+  const nom = str(p.username) || str(p.handle) || str(p.display_name) || str(p.name) || id || "—"
+  return { id, nom }
+}
+
+/** Conversations DM fusionnées sur tous les réseaux connectés qui gèrent les DMs. */
+export async function conversationsDM(userId: string): Promise<{ conversations: ConversationSocial[]; plateformes: string[] }> {
+  const { reseaux } = await comptesConnectes(userId).catch(() => ({ reseaux: [] as ReseauConnecte[] }))
+  const plateformes = reseaux.map((r) => r.plateforme).filter((p) => DM_OK.has(p))
+  const lots = await Promise.all(
+    plateformes.map(async (platform) => {
+      const q = new URLSearchParams({ platform, user: profilUser(userId), limit: "25", messages_limit: "25" })
+      const { status, json } = await appelJson("GET", `/api/uploadposts/dms/conversations?${q.toString()}`)
+      if (status !== 200) return [] as ConversationSocial[]
+      const arr = (json as { conversations?: unknown[] })?.conversations
+      if (!Array.isArray(arr)) return []
+      return arr
+        .map((c) => {
+          const o = c as Record<string, unknown>
+          const msgs = messagesDe(o)
+          const { id: pid, nom } = participantDe(o)
+          return {
+            id: str(o.id),
+            plateforme: platform,
+            participantId: pid,
+            participant: nom,
+            dernier: msgs.length ? msgs[msgs.length - 1].texte : "",
+            nonLu: typeof o.unread_count === "number" ? o.unread_count > 0 : false,
+            dateIso: str(o.updated_time) || str(o.updated_at) || (msgs.length ? msgs[msgs.length - 1].dateIso : ""),
+            messages: msgs,
+          }
+        })
+        .filter((c) => c.id)
+    }),
+  )
+  const conversations = lots.flat().sort((a, b) => b.dateIso.localeCompare(a.dateIso))
+  return { conversations, plateformes }
+}
+
+/** Envoie un DM. `recipientId` = l'identifiant du participant de la conversation. */
+export async function envoyerDM(userId: string, platform: string, recipientId: string, message: string): Promise<boolean> {
+  const { status } = await appelJson("POST", "/api/uploadposts/dms/send", {
+    platform,
+    user: profilUser(userId),
+    recipient_id: recipientId,
+    message,
+  })
+  return status === 200 || status === 201
+}
+
+export type RegleAuto = { id: string; plateforme: string; statut: string; keywords: string[]; message: string }
+export type QuotaDM = { plan: string; limite: number; utilise: number; restant: number } | null
+
+/** Règles de réponse automatique (compte entier) + quota DM du jour. */
+export async function reglesAuto(userId: string): Promise<{ regles: RegleAuto[]; quota: QuotaDM; actif: boolean }> {
+  const q = new URLSearchParams({ profile_username: profilUser(userId) })
+  const { status, json } = await appelJson("GET", `/api/uploadposts/autodms/rules?${q.toString()}`)
+  if (status !== 200) return { regles: [], quota: null, actif: false }
+  const d = (json ?? {}) as { enabled?: boolean; rules?: unknown[]; dm_quota?: Record<string, unknown> }
+  const regles = (Array.isArray(d.rules) ? d.rules : [])
+    .map((r) => {
+      const o = r as Record<string, unknown>
+      return {
+        id: str(o.rule_id) || str(o.id),
+        plateforme: str(o.platform),
+        statut: str(o.status),
+        keywords: Array.isArray(o.trigger_keywords) ? (o.trigger_keywords as string[]) : [],
+        message: str(o.reply_message),
+      }
+    })
+    .filter((r) => r.id)
+  const dq = d.dm_quota
+  const quota: QuotaDM = dq
+    ? {
+        plan: str(dq.plan),
+        limite: typeof dq.daily_limit === "number" ? dq.daily_limit : 0,
+        utilise: typeof dq.used_today === "number" ? dq.used_today : 0,
+        restant: typeof dq.remaining === "number" ? dq.remaining : 0,
+      }
+    : null
+  return { regles, quota, actif: d.enabled !== false }
+}
+
+/** Crée une règle de réponse auto COMPTE ENTIER (déclencheur = commentaire). */
+export async function creerRegleAuto(
+  userId: string,
+  platform: string,
+  keywords: string[],
+  message: string,
+): Promise<{ success: boolean; id: string | null }> {
+  const corps: Record<string, unknown> = {
+    profile_username: profilUser(userId),
+    platform,
+    triggers: ["comment"],
+    reply_message: message,
+  }
+  if (keywords.length) corps.trigger_keywords = keywords
+  const { status, json } = await appelJson("POST", "/api/uploadposts/autodms/rules", corps)
+  if (status !== 200 && status !== 201) return { success: false, id: null }
+  const d = (json ?? {}) as { success?: boolean; rule?: { rule_id?: string } }
+  return { success: d.success !== false, id: d.rule?.rule_id ?? null }
+}
+
+/** Supprime une règle de réponse auto. */
+export async function supprimerRegleAuto(ruleId: string): Promise<boolean> {
+  const { status } = await appelJson("POST", "/api/uploadposts/autodms/rules/delete", { rule_id: ruleId })
+  return status === 200 || status === 201
+}
