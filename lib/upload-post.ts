@@ -200,14 +200,17 @@ export type ResultatPublication = {
   usage?: { count?: number; limit?: number }
 }
 
-/** Publie un post TEXTE sur les plateformes choisies. Resultat par reseau. */
+/** Publie un post TEXTE sur les plateformes choisies. Resultat par reseau.
+ * 🔴 `nature` cible l'espace (chacun = son profil Upload-Post). Defaut `offre`
+ * = le profil historique → les appels existants ne changent pas de cible. */
 export async function publierTexte(
   userId: string,
   texte: string,
   plateformes: string[],
+  nature: NatureProfil = "offre",
 ): Promise<ResultatPublication> {
   const { status, json } = await appelForm("/api/upload_text", {
-    user: profilUser(userId),
+    user: profilUser(userId, nature),
     "platform[]": plateformes,
     title: texte,
   })
@@ -340,9 +343,10 @@ export async function programmerTexte(
   plateformes: string[],
   dateIso: string,
   timezone?: string,
+  nature: NatureProfil = "offre",
 ): Promise<{ success: boolean; jobId: string | null; scheduledDate: string | null }> {
   const champs: Record<string, string | string[]> = {
-    user: profilUser(userId),
+    user: profilUser(userId, nature),
     "platform[]": plateformes,
     title: texte,
     scheduled_date: dateIso,
