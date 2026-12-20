@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { userIdFromBearer } from "@/lib/auth-mobile"
 import { db } from "@/lib/db"
-import { assurerProfil, comptesConnectes, type NatureProfil, type ReseauConnecte } from "@/lib/upload-post"
+import { assurerProfil, comptesConnectes, supprimerProfil, type NatureProfil, type ReseauConnecte } from "@/lib/upload-post"
 
 /**
  * LES ESPACES DE CONTENU du distributeur — jusqu'a TROIS genres (perso + offre +
@@ -18,6 +18,8 @@ import { assurerProfil, comptesConnectes, type NatureProfil, type ReseauConnecte
  *        (ligne ContentProfile), sinon `null` (etat « a creer » cote mobile).
  * POST — cree un espace {nature, type?, nom} : la ligne Atline + le profil
  *        Upload-Post correspondant. `type` seulement pour l'offre.
+ * DELETE ?nature= — supprime un espace : la ligne Atline + le profil Upload-Post
+ *        (debranche tous ses reseaux). Destructif, nature explicite exigee.
  * Authentifie au Bearer ; la cle Upload-Post reste cote serveur.
  */
 
@@ -71,5 +73,27 @@ export async function POST(req: Request) {
     return NextResponse.json({ profil: { nature, type: typeValide(row.type), nom: row.nom, reseaux } })
   } catch {
     return NextResponse.json({ error: "Création du profil impossible." }, { status: 502 })
+  }
+}
+
+/**
+ * DELETE `?nature=perso|offre|partenaire` — SUPPRIME un espace entier : la ligne Atline
+ * (source de vérité de l'UI) + le profil Upload-Post (débranche tous ses réseaux). 🔴 On
+ * exige une nature EXPLICITE et valide (pas de repli sur « offre ») : c'est destructif.
+ * Tolérant si Upload-Post échoue (la métadonnée part quand même). Idempotent.
+ */
+export async function DELETE(req: Request) {
+  const userId = await userIdFromBearer(req)
+  if (!userId) return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
+  const n = new URL(req.url).searchParams.get("nature")
+  if (n !== "perso" && n !== "offre" && n !== "partenaire")
+    return NextResponse.json({ error: "Espace inconnu." }, { status: 400 })
+  const nature: NatureProfil = n
+  try {
+    await db.contentProfile.deleteMany({ where: { userId, nature } })
+    await supprimerProfil(userId, nature).catch(() => false)
+    return NextResponse.json({ ok: true })
+  } catch {
+    return NextResponse.json({ error: "Suppression impossible." }, { status: 502 })
   }
 }

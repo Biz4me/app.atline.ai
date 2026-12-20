@@ -182,6 +182,18 @@ export async function deconnecterReseau(userId: string, nature: NatureProfil, pl
   return status === 200
 }
 
+/**
+ * SUPPRIME UN espace entier (le profil Upload-Post keyé par nature). Débranche TOUS
+ * ses réseaux et retire ses programmations/historique côté Upload-Post. Idempotent :
+ * 404 (profil déjà absent) est traité comme un succès.
+ */
+export async function supprimerProfil(userId: string, nature: NatureProfil): Promise<boolean> {
+  const { status } = await appelJson("DELETE", "/api/uploadposts/users", {
+    username: profilUser(userId, nature),
+  })
+  return status === 200 || status === 404
+}
+
 export type ResultatPublication = {
   success: boolean
   results: Record<string, { success?: boolean; url?: string; error?: string }>
