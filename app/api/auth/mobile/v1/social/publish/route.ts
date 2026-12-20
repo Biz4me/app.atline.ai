@@ -1,33 +1,66 @@
 import { NextResponse } from "next/server"
 import { userIdFromBearer } from "@/lib/auth-mobile"
-import { publierTexte, type NatureProfil } from "@/lib/upload-post"
+import { publierTexte, publierPhotos, type NatureProfil } from "@/lib/upload-post"
 
 /**
- * PUBLIER UN POST (phase de test : TEXTE seul).
+ * PUBLIER UN POST sur l'ESPACE visé (`nature` : perso/offre/partenaire, défaut offre).
  *
- * POST { texte, plateformes[], nature? } — publie sur les reseaux choisis via le
- * profil Upload-Post de l'ESPACE vise (`nature` : perso/offre/partenaire, defaut
- * offre). Renvoie le resultat PAR reseau (success + url) et le quota. Le texte
- * seul exclut IG/TikTok/YouTube cote Upload-Post.
+ * Trois formes, une seule route :
+ *  - multipart/form-data : `texte?`, `plateformes` (JSON), `nature?`, `photos` (fichiers)
+ *    → post PHOTO. Le mobile envoie l'image choisie sur le device.
+ *  - JSON { texte?, plateformes[], nature?, photos[] } avec `photos` = URLs https
+ *    → post PHOTO par URL (test, ou image déjà hébergée).
+ *  - JSON { texte, plateformes[], nature? } sans photo → post TEXTE (exclut IG/TikTok/
+ *    YouTube côté Upload-Post).
+ * Renvoie le résultat PAR réseau (success + url) et le quota.
  */
+
+const natureDe = (v: unknown): NatureProfil => (v === "perso" || v === "partenaire" ? v : "offre")
+const listeStr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((p): p is string => typeof p === "string") : [])
+
 export async function POST(req: Request) {
   const userId = await userIdFromBearer(req)
   if (!userId) return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
 
-  const body = (await req.json().catch(() => null)) as { texte?: string; plateformes?: unknown; nature?: unknown } | null
-  const texte = typeof body?.texte === "string" ? body.texte.trim() : ""
-  const plateformes = Array.isArray(body?.plateformes)
-    ? body.plateformes.filter((p): p is string => typeof p === "string")
-    : []
-  const nature: NatureProfil =
-    body?.nature === "perso" || body?.nature === "partenaire" ? body.nature : "offre"
+  const ct = req.headers.get("content-type") ?? ""
 
-  if (!texte) return NextResponse.json({ error: "Le texte est vide." }, { status: 400 })
+  // ── PHOTO en multipart (fichiers depuis le device) ──
+  if (ct.includes("multipart/form-data")) {
+    const form = await req.formData().catch(() => null)
+    if (!form) return NextResponse.json({ error: "Requête invalide." }, { status: 400 })
+    const texte = ((form.get("texte") as string | null) ?? "").trim()
+    const nature = natureDe(form.get("nature"))
+    let plateformes: string[] = []
+    try {
+      plateformes = listeStr(JSON.parse((form.get("plateformes") as string) || "[]"))
+    } catch {
+      plateformes = []
+    }
+    const images = form.getAll("photos").filter((f): f is File => f instanceof File)
+    if (plateformes.length === 0) return NextResponse.json({ error: "Choisis au moins un réseau." }, { status: 400 })
+    if (images.length === 0) return NextResponse.json({ error: "Ajoute au moins une image." }, { status: 400 })
+    try {
+      return NextResponse.json(await publierPhotos(userId, texte, plateformes, images, nature))
+    } catch {
+      return NextResponse.json({ error: "Publication impossible pour le moment." }, { status: 502 })
+    }
+  }
+
+  // ── JSON : texte, ou photo(s) par URL ──
+  const body = (await req.json().catch(() => null)) as
+    | { texte?: string; plateformes?: unknown; nature?: unknown; photos?: unknown }
+    | null
+  const texte = typeof body?.texte === "string" ? body.texte.trim() : ""
+  const plateformes = listeStr(body?.plateformes)
+  const nature = natureDe(body?.nature)
+  const photos = listeStr(body?.photos) // URLs https
+
   if (plateformes.length === 0) return NextResponse.json({ error: "Choisis au moins un réseau." }, { status: 400 })
 
   try {
-    const r = await publierTexte(userId, texte, plateformes, nature)
-    return NextResponse.json(r)
+    if (photos.length > 0) return NextResponse.json(await publierPhotos(userId, texte, plateformes, photos, nature))
+    if (!texte) return NextResponse.json({ error: "Le texte est vide." }, { status: 400 })
+    return NextResponse.json(await publierTexte(userId, texte, plateformes, nature))
   } catch {
     return NextResponse.json({ error: "Publication impossible pour le moment." }, { status: 502 })
   }

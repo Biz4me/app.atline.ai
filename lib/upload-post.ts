@@ -76,6 +76,18 @@ async function appelForm(chemin: string, champs: Record<string, string | string[
   return { status: r.status, json: await lire(r) }
 }
 
+// Multipart (pour les PHOTOS/VIDÉOS) : on ne fixe PAS le Content-Type, `fetch` le
+// pose avec la frontière. Les fichiers (Blob) OU des URLs https passent par `photos[]`.
+async function appelFormData(chemin: string, fd: FormData): Promise<Reponse> {
+  const r = await fetch(BASE + chemin, {
+    method: "POST",
+    headers: { Authorization: `Apikey ${cle()}` },
+    body: fd,
+    cache: "no-store",
+  })
+  return { status: r.status, json: await lire(r) }
+}
+
 export type ReseauConnecte = {
   plateforme: string
   handle: string | null
@@ -217,6 +229,61 @@ export async function publierTexte(
   if (status !== 200) throw new Error(`Upload-Post upload_text: HTTP ${status} ${JSON.stringify(json)}`)
   const d = (json ?? {}) as ResultatPublication
   return { success: !!d.success, results: d.results ?? {}, usage: d.usage }
+}
+
+// Une image à publier : soit un fichier (Blob, reçu en multipart du mobile), soit une
+// URL https publique (test, ou image déjà hébergée). Upload-Post accepte les deux dans
+// `photos[]`.
+export type ImageAPublier = Blob | string
+
+// Remplit un FormData commun aux photos (publication ET programmation).
+function champsPhotos(userId: string, texte: string, plateformes: string[], images: ImageAPublier[], nature: NatureProfil): FormData {
+  const fd = new FormData()
+  fd.append("user", profilUser(userId, nature))
+  plateformes.forEach((p) => fd.append("platform[]", p))
+  if (texte) fd.append("title", texte) // légende OPTIONNELLE pour une photo
+  images.forEach((img, i) => {
+    if (typeof img === "string") fd.append("photos[]", img)
+    else fd.append("photos[]", img, `photo${i}.jpg`)
+  })
+  return fd
+}
+
+/**
+ * Publie un post PHOTO (1+ images, légende optionnelle) sur les plateformes choisies.
+ * 🔴 YouTube n'est PAS sur cet endpoint (vidéo seule) ; Instagram/TikTok/Pinterest OUI.
+ * `nature` cible l'espace. Résultat par réseau, même forme que le texte.
+ */
+export async function publierPhotos(
+  userId: string,
+  texte: string,
+  plateformes: string[],
+  images: ImageAPublier[],
+  nature: NatureProfil = "offre",
+): Promise<ResultatPublication> {
+  const { status, json } = await appelFormData("/api/upload_photos", champsPhotos(userId, texte, plateformes, images, nature))
+  if (status !== 200) throw new Error(`Upload-Post upload_photos: HTTP ${status} ${JSON.stringify(json)}`)
+  const d = (json ?? {}) as ResultatPublication
+  return { success: !!d.success, results: d.results ?? {}, usage: d.usage }
+}
+
+/** Programme un post PHOTO à une date FUTURE (ISO-8601 ; UTC sauf `timezone`). */
+export async function programmerPhotos(
+  userId: string,
+  texte: string,
+  plateformes: string[],
+  images: ImageAPublier[],
+  dateIso: string,
+  timezone?: string,
+  nature: NatureProfil = "offre",
+): Promise<{ success: boolean; jobId: string | null; scheduledDate: string | null }> {
+  const fd = champsPhotos(userId, texte, plateformes, images, nature)
+  fd.append("scheduled_date", dateIso)
+  if (timezone) fd.append("timezone", timezone)
+  const { status, json } = await appelFormData("/api/upload_photos", fd)
+  if (status !== 200 && status !== 202) throw new Error(`Upload-Post schedule upload_photos: HTTP ${status} ${JSON.stringify(json)}`)
+  const d = (json ?? {}) as { success?: boolean; job_id?: string; scheduled_date?: string }
+  return { success: d.success !== false, jobId: d.job_id ?? null, scheduledDate: d.scheduled_date ?? null }
 }
 
 // ─── STATISTIQUES (lecture seule) ────────────────────────────────────────────
