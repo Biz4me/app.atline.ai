@@ -79,6 +79,10 @@ async function appelForm(chemin: string, champs: Record<string, string | string[
 export type ReseauConnecte = {
   plateforme: string
   handle: string | null
+  /** Nom d'affichage du compte (Upload-Post `display_name`). */
+  displayName: string | null
+  /** URL de la photo de profil du compte (Upload-Post `social_images`, string directe). */
+  avatarUrl: string | null
   reauthRequired: boolean
 }
 
@@ -105,6 +109,8 @@ export async function comptesConnectes(
       reseaux.push({
         plateforme,
         handle: typeof o.handle === "string" ? o.handle : null,
+        displayName: typeof o.display_name === "string" ? o.display_name : null,
+        avatarUrl: typeof o.social_images === "string" ? o.social_images : null,
         reauthRequired: o.reauth_required === true,
       })
     }
@@ -138,6 +144,42 @@ export async function lienConnexion(userId: string, nature: NatureProfil = "offr
   const url = (json as { access_url?: string })?.access_url
   if (status !== 200 || !url) throw new Error(`Upload-Post generate-jwt: HTTP ${status} ${JSON.stringify(json)}`)
   return url
+}
+
+// 🔴 Slug Connect API par plateforme : identique à notre clé SAUF Google Business
+// (nous : `google_business` ; Connect API : `google-business`). La DÉCONNEXION, elle,
+// prend la clé TELLE QU'ELLE apparaît dans `social_accounts` → pas de mapping.
+const SLUG_CONNECT: Record<string, string> = { google_business: "google-business" }
+
+/**
+ * CONNEXION EN UN SEUL PAS à UN réseau précis (Connect API). Contrairement à la page
+ * hébergée (`lienConnexion`, qui liste tous les réseaux), `/oauth/{platform}/start`
+ * renvoie directement l'URL d'autorisation OAuth DU réseau choisi → le mobile l'ouvre
+ * et arrive droit sur la page du réseau. Lien valable 15 min, `state` à usage unique.
+ */
+export async function lienOAuthReseau(userId: string, nature: NatureProfil, plateforme: string): Promise<string> {
+  await assurerProfil(userId, nature)
+  const slug = SLUG_CONNECT[plateforme] ?? plateforme
+  const { status, json } = await appelJson("POST", `/api/uploadposts/oauth/${encodeURIComponent(slug)}/start`, {
+    profile: profilUser(userId, nature),
+  })
+  const url = (json as { authorize_url?: string })?.authorize_url
+  if (status !== 200 || !url) throw new Error(`Upload-Post oauth start: HTTP ${status} ${JSON.stringify(json)}`)
+  return url
+}
+
+/**
+ * DÉCONNECTE UN réseau d'un espace (le « × »). Retire le réseau de `social_accounts`
+ * du profil ; ne touche NI le profil NI les autres réseaux. `social_platform` = la clé
+ * telle qu'elle apparaît dans `social_accounts` (donc notre clé, ex. `google_business`).
+ * Idempotent côté Upload-Post (200 même si déjà déconnecté).
+ */
+export async function deconnecterReseau(userId: string, nature: NatureProfil, plateforme: string): Promise<boolean> {
+  const { status } = await appelJson("DELETE", "/api/uploadposts/users/social", {
+    profile_username: profilUser(userId, nature),
+    social_platform: plateforme,
+  })
+  return status === 200
 }
 
 export type ResultatPublication = {
