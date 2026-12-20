@@ -19,15 +19,19 @@ function cle(): string {
   return k
 }
 
-// 🔴 DEUX profils de contenu par user : son OFFRE (ce qu'il vend) et son
-// PARTENAIRE (attirer son equipe), chacun = un profil Upload-Post DISTINCT (jeu de
-// comptes connectes a lui). `offre` reste le profil HISTORIQUE `atl_<userId>` :
-// retro-compatible, aucune connexion existante n'est orpheline.
-export type NatureProfil = "offre" | "partenaire"
+// 🔴 TROIS espaces de contenu par user (genres) : PERSO (sa vie / lifestyle),
+// OFFRE (ce qu'il vend) et PARTENAIRE (attirer son equipe — libelle « Parrainage »
+// cote UI), chacun = un profil Upload-Post DISTINCT (jeu de comptes connectes a
+// lui). `offre` reste le profil HISTORIQUE `atl_<userId>` et `partenaire` garde
+// `_part` : retro-compatible, aucune connexion existante n'est orpheline. `perso`
+// est le nouveau genre (`_perso`).
+export type NatureProfil = "perso" | "offre" | "partenaire"
 
 /** Nom de profil Upload-Post deterministe pour un user Atline et une nature. */
 export function profilUser(userId: string, nature: NatureProfil = "offre"): string {
-  return nature === "partenaire" ? `atl_${userId}_part` : `atl_${userId}`
+  if (nature === "partenaire") return `atl_${userId}_part`
+  if (nature === "perso") return `atl_${userId}_perso`
+  return `atl_${userId}`
 }
 
 type Reponse = { status: number; json: unknown }

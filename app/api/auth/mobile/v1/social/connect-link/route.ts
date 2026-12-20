@@ -14,7 +14,8 @@ import { lienConnexion } from "@/lib/upload-post"
 export async function GET(req: Request) {
   const userId = await userIdFromBearer(req)
   if (!userId) return NextResponse.json({ error: "Non authentifié" }, { status: 401 })
-  const nature = new URL(req.url).searchParams.get("nature") === "partenaire" ? "partenaire" : "offre"
+  const n = new URL(req.url).searchParams.get("nature")
+  const nature = n === "partenaire" ? "partenaire" : n === "perso" ? "perso" : "offre"
   try {
     const url = await lienConnexion(userId, nature)
     return NextResponse.json({ url })
