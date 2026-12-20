@@ -37,11 +37,13 @@ export async function POST(req: Request) {
       plateformes = []
     }
     const images = form.getAll("photos").filter((f): f is File => f instanceof File)
+    console.log("[social/publish] multipart reçu", { plateformes, nature, images: images.map((f) => ({ name: f.name, type: f.type, size: f.size })) })
     if (plateformes.length === 0) return NextResponse.json({ error: "Choisis au moins un réseau." }, { status: 400 })
     if (images.length === 0) return NextResponse.json({ error: "Ajoute au moins une image." }, { status: 400 })
     try {
       return NextResponse.json(await publierPhotos(userId, texte, plateformes, images, nature))
-    } catch {
+    } catch (e) {
+      console.error("[social/publish] échec photo:", e instanceof Error ? e.message : String(e))
       return NextResponse.json({ error: "Publication impossible pour le moment." }, { status: 502 })
     }
   }
@@ -61,7 +63,8 @@ export async function POST(req: Request) {
     if (photos.length > 0) return NextResponse.json(await publierPhotos(userId, texte, plateformes, photos, nature))
     if (!texte) return NextResponse.json({ error: "Le texte est vide." }, { status: 400 })
     return NextResponse.json(await publierTexte(userId, texte, plateformes, nature))
-  } catch {
+  } catch (e) {
+    console.error("[social/publish] échec JSON:", e instanceof Error ? e.message : String(e))
     return NextResponse.json({ error: "Publication impossible pour le moment." }, { status: 502 })
   }
 }

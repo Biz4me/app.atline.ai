@@ -262,6 +262,7 @@ export async function publierPhotos(
   nature: NatureProfil = "offre",
 ): Promise<ResultatPublication> {
   const { status, json } = await appelFormData("/api/upload_photos", champsPhotos(userId, texte, plateformes, images, nature))
+  console.log("[upload_photos] HTTP", status, "resp:", JSON.stringify(json).slice(0, 900))
   if (status !== 200) throw new Error(`Upload-Post upload_photos: HTTP ${status} ${JSON.stringify(json)}`)
   const d = (json ?? {}) as ResultatPublication
   return { success: !!d.success, results: d.results ?? {}, usage: d.usage }
