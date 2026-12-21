@@ -516,11 +516,16 @@ export async function annulerProgramme(jobId: string): Promise<boolean> {
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
 
-export type CommentaireSocial = { id: string; auteur: string; texte: string; dateIso: string }
+// `hidden` = le commentaire est masqué (champ `hidden` IG/Bluesky, `is_hidden` Facebook).
+export type CommentaireSocial = { id: string; auteur: string; texte: string; dateIso: string; hidden: boolean }
 
-/** Commentaires d'une publication (platform + post_id de l'historique). */
-export async function commentaires(userId: string, platform: string, postId: string, nature: NatureProfil = "offre"): Promise<CommentaireSocial[]> {
+/**
+ * Commentaires d'une publication (platform + post_id de l'historique).
+ * Avec `commentId`, Upload-Post renvoie les RÉPONSES à ce commentaire (même endpoint).
+ */
+export async function commentaires(userId: string, platform: string, postId: string, nature: NatureProfil = "offre", commentId?: string): Promise<CommentaireSocial[]> {
   const q = new URLSearchParams({ platform, user: profilUser(userId, nature), post_id: postId, limit: "50" })
+  if (commentId) q.set("comment_id", commentId)
   const { status, json } = await appelJson("GET", `/api/uploadposts/comments?${q.toString()}`)
   if (status !== 200) return []
   const arr = (json as { comments?: unknown[] })?.comments
@@ -528,15 +533,55 @@ export async function commentaires(userId: string, platform: string, postId: str
   return arr
     .map((x) => {
       const o = x as Record<string, unknown>
-      const u = (o.user ?? o.author ?? {}) as Record<string, unknown>
+      const u = (o.user ?? o.author ?? o.from ?? {}) as Record<string, unknown>
       return {
         id: str(o.id),
         auteur: str(u.username) || str(u.handle) || str(u.display_name) || "—",
-        texte: str(o.text),
-        dateIso: str(o.timestamp) || str(o.created_at) || "",
+        texte: str(o.text) || str(o.message),
+        dateIso: str(o.timestamp) || str(o.created_at) || str(o.created_time) || "",
+        hidden: o.hidden === true || o.is_hidden === true,
       }
     })
     .filter((c) => c.id)
+}
+
+/**
+ * Masque (hide) ou réaffiche (unhide) un commentaire. Upload-Post n'a pas de
+ * booléen : on envoie le VERBE voulu (rejouer un verbe ne s'inverse pas).
+ * IG/Bluesky : hide/unhide sur comment_id. TikTok/Facebook exigent/recommandent post_id.
+ */
+export async function masquerCommentaire(
+  userId: string,
+  platform: string,
+  commentId: string,
+  masquer: boolean,
+  nature: NatureProfil = "offre",
+  postId?: string,
+): Promise<boolean> {
+  const corps: Record<string, string> = { platform, user: profilUser(userId, nature), comment_id: commentId, action: masquer ? "hide" : "unhide" }
+  if (postId) corps.post_id = postId
+  const { status, json } = await appelJson("POST", "/api/uploadposts/comments/action", corps)
+  if (status !== 200) return false
+  return (json as { success?: boolean })?.success !== false
+}
+
+/**
+ * Supprime un commentaire. DELETE accepte un body, mais Upload-Post accepte aussi
+ * POST avec le même corps → on prend POST (plus sûr côté clients/body).
+ * LinkedIn exige post_id, Facebook le recommande ; ignoré ailleurs.
+ */
+export async function supprimerCommentaire(
+  userId: string,
+  platform: string,
+  commentId: string,
+  nature: NatureProfil = "offre",
+  postId?: string,
+): Promise<boolean> {
+  const corps: Record<string, string> = { platform, user: profilUser(userId, nature), comment_id: commentId }
+  if (postId) corps.post_id = postId
+  const { status, json } = await appelJson("POST", "/api/uploadposts/comments/delete", corps)
+  if (status !== 200) return false
+  return (json as { success?: boolean })?.success !== false
 }
 
 /** Répond à un commentaire (commentId), ou commente la publication (postId seul). */
@@ -557,7 +602,19 @@ export async function repondreCommentaire(
   return { success: d.success !== false, id: d.id ?? d.result?.comment_id ?? null }
 }
 
-export type PostPublie = { platform: string; postId: string; titre: string; url: string | null; dateIso: string; mediaType: string }
+export type PostPublie = { platform: string; postId: string; titre: string; url: string | null; dateIso: string; mediaType: string; mediaUrl?: string | null }
+
+/** URL de post NORMALISÉE pour rattacher l'image gardée à la publication : on compare
+ * l'URL donnée à la publication (`results[platform].url`) à l'URL de l'historique
+ * (`post_url`), qui peuvent différer sur le protocole, le `www.` ou le `/` final. */
+export function normUrlPost(u: string): string {
+  try {
+    const x = new URL(u)
+    return (x.host.replace(/^www\./, "") + x.pathname.replace(/\/+$/, "")).toLowerCase()
+  } catch {
+    return u.trim().replace(/\/+$/, "").toLowerCase()
+  }
+}
 
 /** Publications réussies des 60 derniers jours AVEC leur platform_post_id. */
 export async function postsPublies(userId: string, nature: NatureProfil = "offre"): Promise<PostPublie[]> {

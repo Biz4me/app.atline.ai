@@ -1609,6 +1609,23 @@ model SocialInboxItem {
   createdAt      DateTime        @default(now())
 }
 
+// Image d'une publication GARDÉE au moment où on la publie (le fichier envoyé par
+// le device part aussi vers Upload-Post, mais l'historique Upload-Post ne nous rend
+// PAS l'image). On la stocke pour la réafficher en « Aperçu » dans les Commentaires.
+// Clé de rattachement = l'URL du post NORMALISÉE (pas d'id de post au moment de publier).
+model SocialMediaStore {
+  id        String   @id @default(cuid())
+  userId    String
+  platform  String
+  postUrl   String
+  mediaPath String
+  format    String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, platform, postUrl])
+  @@index([userId, platform])
+}
+
 model Campaign {
   id            String           @id @default(cuid())
   userId        String

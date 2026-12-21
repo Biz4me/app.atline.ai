@@ -1,6 +1,29 @@
 import { NextResponse } from "next/server"
 import { userIdFromBearer } from "@/lib/auth-mobile"
-import { publierTexte, publierPhotos, type NatureProfil } from "@/lib/upload-post"
+import { publierTexte, publierPhotos, normUrlPost, type NatureProfil, type ResultatPublication } from "@/lib/upload-post"
+import { db } from "@/lib/db"
+import { saveUpload } from "@/lib/storage"
+
+/**
+ * Garde l'image publiée pour pouvoir la réafficher en « Aperçu » (l'historique
+ * Upload-Post ne nous rend pas le média). Best-effort : une erreur ici n'empêche
+ * JAMAIS la publication — on log et on continue. Une ligne par réseau publié avec
+ * succès (clé = URL du post normalisée), toutes pointant sur le même fichier gardé.
+ */
+async function garderImage(userId: string, file: File | undefined, resultat: ResultatPublication) {
+  try {
+    if (!file) return
+    const succes = Object.entries(resultat.results).filter(([, r]) => r?.success && typeof r.url === "string" && r.url)
+    if (succes.length === 0) return
+    const { relPath, format } = await saveUpload(userId, file)
+    await db.socialMediaStore.createMany({
+      data: succes.map(([platform, r]) => ({ userId, platform, postUrl: normUrlPost(r.url as string), mediaPath: relPath, format })),
+      skipDuplicates: true,
+    })
+  } catch (e) {
+    console.error("[social/publish] image non gardee:", e instanceof Error ? e.message : String(e))
+  }
+}
 
 /**
  * PUBLIER UN POST sur l'ESPACE visé (`nature` : perso/offre/partenaire, défaut offre).
@@ -40,7 +63,9 @@ export async function POST(req: Request) {
     if (plateformes.length === 0) return NextResponse.json({ error: "Choisis au moins un réseau." }, { status: 400 })
     if (images.length === 0) return NextResponse.json({ error: "Ajoute au moins une image." }, { status: 400 })
     try {
-      return NextResponse.json(await publierPhotos(userId, texte, plateformes, images, nature))
+      const resultat = await publierPhotos(userId, texte, plateformes, images, nature)
+      await garderImage(userId, images[0], resultat)
+      return NextResponse.json(resultat)
     } catch (e) {
       console.error("[social/publish] échec photo:", e instanceof Error ? e.message : String(e))
       return NextResponse.json({ error: "Publication impossible pour le moment." }, { status: 502 })
