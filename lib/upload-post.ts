@@ -536,7 +536,10 @@ export async function commentaires(userId: string, platform: string, postId: str
       const u = (o.user ?? o.author ?? o.from ?? {}) as Record<string, unknown>
       return {
         id: str(o.id),
-        auteur: str(u.username) || str(u.handle) || str(u.display_name) || "—",
+        // auteur : d'abord l'objet imbrique (user/author/from), puis des champs plats
+        // (les REPONSES exposent parfois le nom autrement). Vide si introuvable -> l'UI met "Inconnu".
+        auteur: str(u.username) || str(u.handle) || str(u.display_name) || str(u.name)
+          || str(o.username) || str(o.from_username) || str(o.author_username) || str(o.handle) || str(o.display_name) || "",
         texte: str(o.text) || str(o.message),
         dateIso: str(o.timestamp) || str(o.created_at) || str(o.created_time) || "",
         hidden: o.hidden === true || o.is_hidden === true,
