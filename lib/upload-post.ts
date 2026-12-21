@@ -557,7 +557,7 @@ export async function repondreCommentaire(
   return { success: d.success !== false, id: d.id ?? d.result?.comment_id ?? null }
 }
 
-export type PostPublie = { platform: string; postId: string; titre: string; url: string | null; dateIso: string }
+export type PostPublie = { platform: string; postId: string; titre: string; url: string | null; dateIso: string; mediaType: string }
 
 /** Publications réussies des 60 derniers jours AVEC leur platform_post_id. */
 export async function postsPublies(userId: string, nature: NatureProfil = "offre"): Promise<PostPublie[]> {
@@ -578,6 +578,7 @@ export async function postsPublies(userId: string, nature: NatureProfil = "offre
         titre: str(o.post_title) || str(o.post_caption),
         url: str(o.post_url) || null,
         dateIso: str(o.upload_timestamp),
+        mediaType: str(o.media_type) || str(o.post_type),
       }
     })
     .filter((p) => p.platform && p.postId)
