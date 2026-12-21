@@ -34,6 +34,11 @@ export function profilUser(userId: string, nature: NatureProfil = "offre"): stri
   return `atl_${userId}`
 }
 
+/** Lit une `nature` depuis un parametre de requete (query ou body). Defaut `offre`. */
+export function natureDepuisParam(v: unknown): NatureProfil {
+  return v === "perso" || v === "partenaire" ? v : "offre"
+}
+
 type Reponse = { status: number; json: unknown }
 
 async function lire(r: Response): Promise<unknown> {
@@ -514,8 +519,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "")
 export type CommentaireSocial = { id: string; auteur: string; texte: string; dateIso: string }
 
 /** Commentaires d'une publication (platform + post_id de l'historique). */
-export async function commentaires(userId: string, platform: string, postId: string): Promise<CommentaireSocial[]> {
-  const q = new URLSearchParams({ platform, user: profilUser(userId), post_id: postId, limit: "50" })
+export async function commentaires(userId: string, platform: string, postId: string, nature: NatureProfil = "offre"): Promise<CommentaireSocial[]> {
+  const q = new URLSearchParams({ platform, user: profilUser(userId, nature), post_id: postId, limit: "50" })
   const { status, json } = await appelJson("GET", `/api/uploadposts/comments?${q.toString()}`)
   if (status !== 200) return []
   const arr = (json as { comments?: unknown[] })?.comments
@@ -541,8 +546,9 @@ export async function repondreCommentaire(
   message: string,
   commentId?: string,
   postId?: string,
+  nature: NatureProfil = "offre",
 ): Promise<{ success: boolean; id: string | null }> {
-  const corps: Record<string, string> = { platform, user: profilUser(userId), message }
+  const corps: Record<string, string> = { platform, user: profilUser(userId, nature), message }
   if (commentId) corps.comment_id = commentId
   if (postId) corps.post_id = postId // TikTok exige post_id même pour une réponse
   const { status, json } = await appelJson("POST", "/api/uploadposts/comments/create", corps)
@@ -554,11 +560,11 @@ export async function repondreCommentaire(
 export type PostPublie = { platform: string; postId: string; titre: string; url: string | null; dateIso: string }
 
 /** Publications réussies des 60 derniers jours AVEC leur platform_post_id. */
-export async function postsPublies(userId: string): Promise<PostPublie[]> {
+export async function postsPublies(userId: string, nature: NatureProfil = "offre"): Promise<PostPublie[]> {
   const fin = new Date()
   const debut = new Date(fin.getTime() - 60 * 24 * 3600 * 1000)
   const iso = (d: Date) => d.toISOString().slice(0, 10)
-  const q = new URLSearchParams({ profile_username: profilUser(userId), status: "success", start: iso(debut), end: iso(fin), limit: "50" })
+  const q = new URLSearchParams({ profile_username: profilUser(userId, nature), status: "success", start: iso(debut), end: iso(fin), limit: "50" })
   const { status, json } = await appelJson("GET", `/api/uploadposts/history?${q.toString()}`)
   if (status !== 200) return []
   const rows = (json as { history?: unknown[] })?.history
@@ -628,12 +634,12 @@ function participantDe(conv: Record<string, unknown>): { id: string; nom: string
 }
 
 /** Conversations DM fusionnées sur tous les réseaux connectés qui gèrent les DMs. */
-export async function conversationsDM(userId: string): Promise<{ conversations: ConversationSocial[]; plateformes: string[] }> {
-  const { reseaux } = await comptesConnectes(userId).catch(() => ({ reseaux: [] as ReseauConnecte[] }))
+export async function conversationsDM(userId: string, nature: NatureProfil = "offre"): Promise<{ conversations: ConversationSocial[]; plateformes: string[] }> {
+  const { reseaux } = await comptesConnectes(userId, nature).catch(() => ({ reseaux: [] as ReseauConnecte[] }))
   const plateformes = reseaux.map((r) => r.plateforme).filter((p) => DM_OK.has(p))
   const lots = await Promise.all(
     plateformes.map(async (platform) => {
-      const q = new URLSearchParams({ platform, user: profilUser(userId), limit: "25", messages_limit: "25" })
+      const q = new URLSearchParams({ platform, user: profilUser(userId, nature), limit: "25", messages_limit: "25" })
       const { status, json } = await appelJson("GET", `/api/uploadposts/dms/conversations?${q.toString()}`)
       if (status !== 200) return [] as ConversationSocial[]
       const arr = (json as { conversations?: unknown[] })?.conversations
@@ -662,10 +668,10 @@ export async function conversationsDM(userId: string): Promise<{ conversations: 
 }
 
 /** Envoie un DM. `recipientId` = l'identifiant du participant de la conversation. */
-export async function envoyerDM(userId: string, platform: string, recipientId: string, message: string): Promise<boolean> {
+export async function envoyerDM(userId: string, platform: string, recipientId: string, message: string, nature: NatureProfil = "offre"): Promise<boolean> {
   const { status } = await appelJson("POST", "/api/uploadposts/dms/send", {
     platform,
-    user: profilUser(userId),
+    user: profilUser(userId, nature),
     recipient_id: recipientId,
     message,
   })
@@ -676,8 +682,8 @@ export type RegleAuto = { id: string; plateforme: string; statut: string; keywor
 export type QuotaDM = { plan: string; limite: number; utilise: number; restant: number } | null
 
 /** Règles de réponse automatique (compte entier) + quota DM du jour. */
-export async function reglesAuto(userId: string): Promise<{ regles: RegleAuto[]; quota: QuotaDM; actif: boolean }> {
-  const q = new URLSearchParams({ profile_username: profilUser(userId) })
+export async function reglesAuto(userId: string, nature: NatureProfil = "offre"): Promise<{ regles: RegleAuto[]; quota: QuotaDM; actif: boolean }> {
+  const q = new URLSearchParams({ profile_username: profilUser(userId, nature) })
   const { status, json } = await appelJson("GET", `/api/uploadposts/autodms/rules?${q.toString()}`)
   if (status !== 200) return { regles: [], quota: null, actif: false }
   const d = (json ?? {}) as { enabled?: boolean; rules?: unknown[]; dm_quota?: Record<string, unknown> }
@@ -711,9 +717,10 @@ export async function creerRegleAuto(
   platform: string,
   keywords: string[],
   message: string,
+  nature: NatureProfil = "offre",
 ): Promise<{ success: boolean; id: string | null }> {
   const corps: Record<string, unknown> = {
-    profile_username: profilUser(userId),
+    profile_username: profilUser(userId, nature),
     platform,
     triggers: ["comment"],
     reply_message: message,
