@@ -679,6 +679,7 @@ export type ConversationSocial = {
   plateforme: string
   participantId: string
   participant: string
+  participantAvatar: string | null
   dernier: string
   nonLu: boolean
   dateIso: string
@@ -714,13 +715,18 @@ function messagesDe(conv: Record<string, unknown>): MessageDM[] {
     .sort((a, b) => a.dateIso.localeCompare(b.dateIso))
 }
 
-function participantDe(conv: Record<string, unknown>): { id: string; nom: string } {
+function participantDe(conv: Record<string, unknown>): { id: string; nom: string; avatar: string | null } {
   const parts = partsDe(conv)
   const autre = (parts.find((p) => (p as Record<string, unknown>)?.is_me !== true) ?? parts[0]) as Record<string, unknown> | undefined
   const p = autre ?? {}
   const id = str(p.id) || str(p.did) || str(p.handle) || str(p.username)
   const nom = str(p.username) || str(p.handle) || str(p.display_name) || str(p.name) || id || "—"
-  return { id, nom }
+  // Photo du participant « si possible » : upload-post la nomme diversement selon le reseau.
+  const avatar =
+    str(p.profile_pic) || str(p.profile_picture_url) || str(p.profile_picture) || str(p.profile_image_url) ||
+    str(p.avatar) || str(p.avatar_url) || str(p.image) || str(p.picture) ||
+    (typeof p.social_images === "string" ? (p.social_images as string) : "")
+  return { id, nom, avatar: avatar || null }
 }
 
 /** Conversations DM fusionnées sur tous les réseaux connectés qui gèrent les DMs. */
@@ -738,12 +744,13 @@ export async function conversationsDM(userId: string, nature: NatureProfil = "of
         .map((c) => {
           const o = c as Record<string, unknown>
           const msgs = messagesDe(o)
-          const { id: pid, nom } = participantDe(o)
+          const { id: pid, nom, avatar } = participantDe(o)
           return {
             id: str(o.id),
             plateforme: platform,
             participantId: pid,
             participant: nom,
+            participantAvatar: avatar,
             dernier: msgs.length ? msgs[msgs.length - 1].texte : "",
             nonLu: typeof o.unread_count === "number" ? o.unread_count > 0 : false,
             dateIso: str(o.updated_time) || str(o.updated_at) || (msgs.length ? msgs[msgs.length - 1].dateIso : ""),
