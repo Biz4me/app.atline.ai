@@ -605,6 +605,35 @@ export async function repondreCommentaire(
   return { success: d.success !== false, id: d.id ?? d.result?.comment_id ?? null }
 }
 
+/**
+ * Réponse PRIVÉE à un commentaire = un DM à son auteur (Instagram/Facebook).
+ * Upload-Post résout le destinataire à partir du `comment_id` (endpoint distinct de
+ * `/comments/create`, qui, lui, répond PUBLIQUEMENT). Contraintes du réseau remontées
+ * en `raison` : quota du jour (partagé), fenêtre de 7 jours, une seule par commentaire.
+ */
+export async function repondrePriveeCommentaire(
+  userId: string,
+  platform: string,
+  commentId: string,
+  message: string,
+  nature: NatureProfil = "offre",
+): Promise<{ success: boolean; raison?: string }> {
+  const { status, json } = await appelJson("POST", "/api/uploadposts/comments/reply", {
+    platform,
+    user: profilUser(userId, nature),
+    comment_id: commentId,
+    message,
+  })
+  if ((status === 200 || status === 201) && (json as { success?: boolean })?.success !== false) {
+    return { success: true }
+  }
+  const d = (json ?? {}) as { error_code?: string }
+  if (status === 429 || str(d.error_code) === "daily_dm_limit" || str(d.error_code) === "daily_engagement_cap") {
+    return { success: false, raison: "Quota de messages du jour atteint (il se remet à zéro à minuit UTC)." }
+  }
+  return { success: false, raison: "Message privé impossible : Instagram ne l'autorise qu'une fois, dans les 7 jours suivant le commentaire." }
+}
+
 export type PostPublie = { platform: string; postId: string; titre: string; url: string | null; dateIso: string; mediaType: string; mediaUrl?: string | null }
 
 /** URL de post NORMALISÉE pour rattacher l'image gardée à la publication : on compare

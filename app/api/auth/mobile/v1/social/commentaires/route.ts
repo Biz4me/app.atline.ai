@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { userIdFromBearer } from "@/lib/auth-mobile"
-import { commentaires, masquerCommentaire, natureDepuisParam, repondreCommentaire, supprimerCommentaire } from "@/lib/upload-post"
+import { commentaires, masquerCommentaire, natureDepuisParam, repondreCommentaire, repondrePriveeCommentaire, supprimerCommentaire } from "@/lib/upload-post"
 
 /**
  * COMMENTAIRES d'une publication.
@@ -51,6 +51,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true })
     } catch {
       return NextResponse.json({ error: "Action impossible." }, { status: 502 })
+    }
+  }
+
+  // Réponse PRIVÉE : un DM à l'auteur du commentaire (Instagram/Facebook), keyée par comment_id.
+  if (action === "private-reply") {
+    if (!commentId) return NextResponse.json({ error: "commentId requis." }, { status: 400 })
+    const msg = typeof body?.message === "string" ? body.message.trim() : ""
+    if (!msg) return NextResponse.json({ error: "Le message est vide." }, { status: 400 })
+    try {
+      const r = await repondrePriveeCommentaire(userId, platform, commentId, msg, nature)
+      if (!r.success) return NextResponse.json({ error: r.raison ?? "Message privé impossible." }, { status: 502 })
+      return NextResponse.json({ success: true })
+    } catch {
+      return NextResponse.json({ error: "Message privé impossible." }, { status: 502 })
     }
   }
 
