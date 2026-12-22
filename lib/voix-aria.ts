@@ -23,7 +23,27 @@ import { createHash } from 'crypto'
  * l'`id` Cartesia tel quel via la metadata participant.
  */
 
-const CATALOGUE = '/opt/atline/data/voix-prospects-cartesia.json'
+const DATA = '/opt/atline/data'
+const AGENT_CONFIG = `${DATA}/agent-config.json`
+const POOLS: Record<string, string> = {
+  cartesia: `${DATA}/voix-prospects-cartesia.json`,
+  elevenlabs: `${DATA}/voix-prospects-elevenlabs.json`,
+}
+
+/**
+ * Le TTS actif, lu dans la config de l'agent — SOURCE UNIQUE. L'agent lit le
+ * même `tts_provider` pour parler : poser ici la voix du MÊME fournisseur rend
+ * la cohérence provider↔voix automatique (jamais une voix ElevenLabs servie à
+ * Cartesia, ni l'inverse). Config illisible ou valeur inconnue → cartesia, le sortant.
+ */
+function providerActif(): 'cartesia' | 'elevenlabs' {
+  try {
+    const c = JSON.parse(readFileSync(AGENT_CONFIG, 'utf-8')) as { tts_provider?: string }
+    return c.tts_provider === 'elevenlabs' ? 'elevenlabs' : 'cartesia'
+  } catch {
+    return 'cartesia'
+  }
+}
 
 export type Genre = 'homme' | 'femme'
 
@@ -38,8 +58,9 @@ export function genreDe(brut?: string | null): Genre | null {
 type VoixSaved = { id: string; name?: string; gender?: string }
 
 function catalogue(): VoixSaved[] {
+  const fichier = POOLS[providerActif()]
   try {
-    const d = JSON.parse(readFileSync(CATALOGUE, 'utf-8')) as { saved?: VoixSaved[] }
+    const d = JSON.parse(readFileSync(fichier, 'utf-8')) as { saved?: VoixSaved[] }
     return Array.isArray(d.saved) ? d.saved.filter((v) => v.id && v.gender) : []
   } catch {
     // Pas de catalogue lisible (hors serveur, par exemple) : l'agent prendra sa
