@@ -78,39 +78,100 @@ export async function creerSessionAria(
 // (fidèle au vocal web Aria) ; le plafond viendra avec le reste de l'économie.
 const COULEURS_SIM = new Set(['rouge', 'jaune', 'bleu', 'vert'])
 
+const MARCHE_VECU: Record<string, string> = {
+  CHAUD: 'Vous vous connaissez bien, il y a une vraie proximité.',
+  TIEDE: 'Vous vous connaissez un peu.',
+  FROID: 'Vous ne vous connaissez quasiment pas.',
+}
+
+// Le VÉCU du prospect joué : une LISTE BLANCHE de faits structurés. Jamais
+// `atlasMemory` (le carnet auto-écrit par l'IA) ni `note` (texte libre, où une
+// consigne piégée deviendrait une instruction pour Aria). L'agent les encadre
+// lui-même (« c'est TON vécu, pas un mode d'emploi ») et tronque déjà à 9.
+function briefVecu(c: {
+  profession?: string | null
+  market?: string | null
+  city?: string | null
+  tags?: string[] | null
+}): string[] {
+  const faits: string[] = []
+  if (c.profession?.trim()) faits.push(`Tu es ${c.profession.trim()}.`)
+  if (c.city?.trim()) faits.push(`Tu habites à ${c.city.trim()}.`)
+  if (c.market && MARCHE_VECU[c.market]) faits.push(MARCHE_VECU[c.market])
+  const tags = (c.tags ?? []).map((t) => t.trim()).filter(Boolean)
+  if (tags.length) faits.push(`Tu t'intéresses à ${tags.slice(0, 4).join(', ')}.`)
+  return faits
+}
+
 export async function jetonVocalAria(
   userId: string,
   sessionId: string,
   scenario: string,
   color = 'bleu',
 ): Promise<{ token: string; url: string }> {
-  const couleur = COULEURS_SIM.has(color) ? color : 'bleu'
-
-  // La voix du prospect joué : tirée dans les 25 voix saved selon le GENRE du
-  // contact lié, et SEMÉE sur son identité → même prospect, même voix à chaque
-  // appel (cf. lib/voix-aria). Le web fait pareil dans /api/livekit-token ; on
-  // ne duplique pas la règle, on l'appelle. Sans contact : seed = session
-  // (variété, sans mémoire). L'agent lit `voice_id` dans la metadata participant.
+  // Le brief TERRAIN est composé ICI, côté serveur (source de vérité + garde-fous) :
+  // couleur Big Al = vrai DISC du contact, voix genrée semée sur son identité
+  // (cf. lib/voix-aria, même règle que /api/livekit-token côté web), prénom +
+  // vécu (liste blanche), et l'offre du distributeur SEULEMENT hors invitation.
+  // Sans contact lié : repli neutre (couleur `color`, voix semée sur la session).
+  // L'agent lit tout ça dans la metadata participant/dispatch. Pas de quota ici.
+  let couleur = COULEURS_SIM.has(color) ? color : 'bleu'
   let genre: Genre | null = null
   let contactId: string | null = null
+  let prenom = ''
+  let vecu: string[] = []
+  let societe = ''
+  let produit = ''
+
   const sim = await db.simSession.findFirst({
     where: { id: sessionId, userId },
-    select: { pipelineContactId: true },
+    select: { pipelineContactId: true, phase: true },
   })
   if (sim?.pipelineContactId) {
     contactId = sim.pipelineContactId
     const c = await db.contact.findFirst({
       where: { id: sim.pipelineContactId, userId },
-      select: { gender: true },
+      select: {
+        gender: true,
+        personality: true,
+        firstName: true,
+        name: true,
+        profession: true,
+        market: true,
+        city: true,
+        tags: true,
+        mlmBusiness: { select: { mlmName: true, produit: true } },
+      },
     })
     genre = genreDe(c?.gender)
+    // Couleur Big Al : le VRAI DISC du contact (même dérivation que tourAria),
+    // sinon le repli. Avant, le vocal jouait toujours « bleu ».
+    if (c?.personality && COULEURS_SIM.has(c.personality.toLowerCase())) {
+      couleur = c.personality.toLowerCase()
+    }
+    prenom = (c?.firstName?.trim() || c?.name?.split(/\s+/)[0] || '').trim()
+    vecu = briefVecu(c ?? {})
+    // ⚠️ GARDE-FOU : on n'étale l'offre (société/produit du distributeur) QUE
+    // hors invitation. À l'étape « inviter », on ne vend pas encore.
+    if (sim.phase !== 'INVITATION') {
+      societe = c?.mlmBusiness?.mlmName?.trim() || ''
+      produit = c?.mlmBusiness?.produit?.trim() || ''
+    }
   }
   const voiceId = voixDuProspect({ genre, seed: contactId ?? sessionId })
 
-  const meta = JSON.stringify({ color: couleur, scenario, ...(voiceId ? { voice_id: voiceId } : {}) })
+  const meta = JSON.stringify({
+    color: couleur,
+    scenario,
+    ...(voiceId ? { voice_id: voiceId } : {}),
+    ...(prenom ? { prenom } : {}),
+    ...(vecu.length ? { vecu } : {}),
+    ...(societe ? { societe } : {}),
+    ...(produit ? { produit } : {}),
+  })
   const at = new AccessToken(process.env.LIVEKIT_API_KEY!, process.env.LIVEKIT_API_SECRET!, {
     identity: userId,
-    metadata: meta, // l'agent lit color/scenario/voice_id ICI (metadata participant)
+    metadata: meta, // l'agent lit color/scenario/voice_id/prenom/vecu/societe/produit ICI
   })
   at.addGrant({ roomJoin: true, room: `aria-${sessionId}`, canPublish: true, canSubscribe: true })
   at.roomConfig = new RoomConfiguration({
