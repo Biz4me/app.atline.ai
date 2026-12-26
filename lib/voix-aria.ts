@@ -28,6 +28,7 @@ const AGENT_CONFIG = `${DATA}/agent-config.json`
 const POOLS: Record<string, string> = {
   cartesia: `${DATA}/voix-prospects-cartesia.json`,
   elevenlabs: `${DATA}/voix-prospects-elevenlabs.json`,
+  gradium: `${DATA}/voix-prospects-gradium.json`,
 }
 
 /**
@@ -36,10 +37,12 @@ const POOLS: Record<string, string> = {
  * la cohérence provider↔voix automatique (jamais une voix ElevenLabs servie à
  * Cartesia, ni l'inverse). Config illisible ou valeur inconnue → cartesia, le sortant.
  */
-function providerActif(): 'cartesia' | 'elevenlabs' {
+function providerActif(): 'cartesia' | 'elevenlabs' | 'gradium' {
   try {
     const c = JSON.parse(readFileSync(AGENT_CONFIG, 'utf-8')) as { tts_provider?: string }
-    return c.tts_provider === 'elevenlabs' ? 'elevenlabs' : 'cartesia'
+    if (c.tts_provider === 'elevenlabs') return 'elevenlabs'
+    if (c.tts_provider === 'gradium') return 'gradium'
+    return 'cartesia'
   } catch {
     return 'cartesia'
   }
