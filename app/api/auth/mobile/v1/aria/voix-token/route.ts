@@ -18,9 +18,11 @@ export async function POST(req: Request) {
   const competenceId = typeof body.competenceId === "string" && body.competenceId ? body.competenceId : undefined
   const scenario = typeof body.scenario === "string" && body.scenario ? body.scenario : undefined
   const contactId = typeof body.contactId === "string" && body.contactId ? body.contactId : null
+  // Registre choisi sur l'ecran « Pret a appeler » : le prospect tutoie ou vouvoie.
+  const registre = body.registre === "vous" ? "vous" : body.registre === "tu" ? "tu" : null
   if (!competenceId && !scenario) return NextResponse.json({ error: "competenceId requis" }, { status: 400 })
 
   const sess = await creerSessionAria(userId, { competenceId, scenario, contactId })
-  const jeton = await jetonVocalAria(userId, sess.sessionId, sess.scenario)
+  const jeton = await jetonVocalAria(userId, sess.sessionId, sess.scenario, "bleu", registre)
   return NextResponse.json({ ...jeton, sessionId: sess.sessionId })
 }

@@ -108,6 +108,7 @@ export async function jetonVocalAria(
   sessionId: string,
   scenario: string,
   color = 'bleu',
+  registre: 'tu' | 'vous' | null = null,
 ): Promise<{ token: string; url: string }> {
   // Le brief TERRAIN est composé ICI, côté serveur (source de vérité + garde-fous) :
   // couleur Big Al = vrai DISC du contact, voix genrée semée sur son identité
@@ -170,6 +171,7 @@ export async function jetonVocalAria(
     ...(vecu.length ? { vecu } : {}),
     ...(societe ? { societe } : {}),
     ...(produit ? { produit } : {}),
+    ...(registre ? { registre } : {}),
   })
   const at = new AccessToken(process.env.LIVEKIT_API_KEY!, process.env.LIVEKIT_API_SECRET!, {
     identity: userId,
