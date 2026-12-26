@@ -2,7 +2,7 @@ import { AccessToken, RoomAgentDispatch, RoomConfiguration } from 'livekit-serve
 import { NextRequest, NextResponse } from 'next/server'
 import { getToken } from 'next-auth/jwt'
 import { db } from '@/lib/db'
-import { genreDe, voixDuProspect } from '@/lib/voix-aria'
+import { genreContact, voixDuProspect } from '@/lib/voix-aria'
 
 // Jeton d'entraînement Aria — AUTHENTIFIÉ (le vocal coûte : Deepgram + Groq + ElevenLabs).
 // Crée la SimSession d'emblée ; la room s'appelle aria-<sessionId> : l'agent vocal renvoie
@@ -30,9 +30,12 @@ export async function POST(req: NextRequest) {
   let pipelineContactId: string | null = null
   let contactGender: 'homme' | 'femme' | null = null
   if (contactId) {
-    const owned = await db.contact.findFirst({ where: { id: contactId, userId }, select: { id: true, gender: true } })
+    const owned = await db.contact.findFirst({ where: { id: contactId, userId }, select: { id: true, gender: true, firstName: true, name: true } })
     pipelineContactId = owned?.id ?? null
-    contactGender = genreDe(owned?.gender)
+    // Civilité renseignée d'abord, sinon genre déduit du prénom (sans quoi un
+    // contact « Jean » sans civilité sortait une voix de femme).
+    const prenom = (owned?.firstName?.trim() || owned?.name?.split(/\s+/)[0] || '').trim()
+    contactGender = genreContact({ gender: owned?.gender, prenom })
   }
 
   // Le slug seul ne dit pas ce que la simulation ENTRAÎNE : c'est la table

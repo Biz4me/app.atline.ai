@@ -1,7 +1,7 @@
 import { AccessToken, RoomAgentDispatch, RoomConfiguration } from 'livekit-server-sdk'
 import { db } from '@/lib/db'
 import { reconcileFacts, reflect, type ExtractedFact } from '@/lib/atlas-memory'
-import { genreDe, voixDuProspect, type Genre } from '@/lib/voix-aria'
+import { genreContact, voixDuProspect, type Genre } from '@/lib/voix-aria'
 
 /**
  * LE CŒUR DE LA PRATIQUE (Aria) — une seule logique, appelée par le web
@@ -143,13 +143,15 @@ export async function jetonVocalAria(
         mlmBusiness: { select: { mlmName: true, produit: true } },
       },
     })
-    genre = genreDe(c?.gender)
+    prenom = (c?.firstName?.trim() || c?.name?.split(/\s+/)[0] || '').trim()
+    // Genre pour la voix : civilité renseignée d'abord, sinon déduite du prénom
+    // (sans quoi un contact « Jean » sans civilité sortait une voix de femme).
+    genre = genreContact({ gender: c?.gender, prenom })
     // Couleur Big Al : le VRAI DISC du contact (même dérivation que tourAria),
     // sinon le repli. Avant, le vocal jouait toujours « bleu ».
     if (c?.personality && COULEURS_SIM.has(c.personality.toLowerCase())) {
       couleur = c.personality.toLowerCase()
     }
-    prenom = (c?.firstName?.trim() || c?.name?.split(/\s+/)[0] || '').trim()
     vecu = briefVecu(c ?? {})
     // ⚠️ GARDE-FOU : on n'étale l'offre (société/produit du distributeur) QUE
     // hors invitation. À l'étape « inviter », on ne vend pas encore.
