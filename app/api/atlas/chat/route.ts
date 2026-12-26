@@ -48,7 +48,7 @@ async function activeBusiness(userId: string): Promise<{ mlmName: string; compan
 export async function POST(req: NextRequest) {
   let body: {
     query?: string; conversationId?: string; mlm_actif?: string; contactId?: string
-    userId?: string; mode?: string
+    userId?: string; mode?: string; note_vocale?: string
   }
   try {
     body = await req.json()
@@ -231,6 +231,9 @@ export async function POST(req: NextRequest) {
         // courtes, aucune mise en forme, aucun marqueur superflu). Le filtre de
         // l'agent est la ceinture ; ceci est la bretelle.
         mode: body.mode === 'voix' ? 'voix' : '',
+        // Indice de ton perçu à l'oral (voix only) : relayé tel quel au service,
+        // jamais persisté (seule `query` l'est, plus haut).
+        note_vocale: body.mode === 'voix' ? (body.note_vocale ?? '') : '',
       }),
     })
   } catch {
