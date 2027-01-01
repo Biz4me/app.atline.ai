@@ -170,7 +170,7 @@ async function calculerPlan(userId: string) {
     phone: null, email: null, market: null, route,
   })
   // Établi sans diagnostic : l'audit prime sur tout le reste de la fondation (rang le plus haut).
-  if (isEstabli && !hasDiagnostic) cands.push(foundItem('FOUND_DIAGNOSTIC', 5, 'Faisons ton diagnostic complet', 'Tu as déjà de la bouteille — 10 min pour un audit honnête de ton activité : tes forces, tes failles, et LA priorité de ta semaine. On part de là.', null))
+  if (isEstabli && !hasDiagnostic) cands.push(foundItem('FOUND_DIAGNOSTIC', 5, 'Faisons ton diagnostic complet', 'Tu as déjà de la bouteille. 10 min pour un audit honnête de ton activité : tes forces, tes failles, et LA priorité de ta semaine. On part de là.', null))
   // Le bon départ (dans l'ordre) : brise-glace (rencontre) → posture (mindset) → profondeur (pourquoi) → matière (liste).
   if (!hasStory)               cands.push(foundItem('FOUND_RENCONTRE', 4, 'Raconte-moi ta rencontre avec ton activité', 'Ton histoire avec ce business : comment tu l’as découvert et pourquoi tu y crois. C’est mon point de départ pour te coacher juste.', null))
   // Mindset : session « établir & vérifier » (posé si session faite OU module M1 terminé).
@@ -191,7 +191,7 @@ async function calculerPlan(userId: string) {
       contactId: c.id, name: c.name, prenom: prenom(c), initials: initialsOf(c), accent: c.accent ?? '#F97316',
       level: 1.5, priority: 110, action: 'MESSAGE',
       headline: `Envoie ton premier message à ${prenom(c)}`,
-      reason: `Ton message est prêt — un tap, tu l'ajustes si tu veux, et tu lances ta toute première conversation.`,
+      reason: `Ton message est prêt. Un tap, tu l'ajustes si tu veux, et tu lances ta toute première conversation.`,
       channel: c.phone ? 'WHATSAPP' : c.email ? 'EMAIL' : null,
       stage: c.prospectStage ?? '', phone: c.phone, email: c.email, market: c.market, route: null,
     })
@@ -203,7 +203,7 @@ async function calculerPlan(userId: string) {
     if (!c.birthDate) continue
     const b = new Date(c.birthDate)
     if (b.getMonth() === today.getMonth() && b.getDate() === today.getDate()) {
-      push(c, 1, 'MESSAGE', `Souhaite l'anniversaire de ${prenom(c)} 🎂`, `C'est son anniversaire aujourd'hui — un mot fait toute la différence.`, c.phone ? 'WHATSAPP' : c.email ? 'EMAIL' : null)
+      push(c, 1, 'MESSAGE', `Souhaite l'anniversaire de ${prenom(c)} 🎂`, `C'est son anniversaire aujourd'hui. Un mot fait toute la différence.`, c.phone ? 'WHATSAPP' : c.email ? 'EMAIL' : null)
     }
   }
   for (const a of appts) {
@@ -211,8 +211,8 @@ async function calculerPlan(userId: string) {
     const c = byId.get(a.contactId); if (!c) continue
     const t = new Date(a.startAt).getTime()
     // Partenaire = la signature est actée (annoncée en chat ou au débrief) : on ne redemande JAMAIS l'issue.
-    if (t < now) { if (c.kind !== 'PARTENAIRE') push(c, 1, 'DEBRIEF', `Débriefe ton RDV avec ${prenom(c)}`, `RDV passé non débriefé — saisis le résultat pour débloquer la suite.`, null, a.id) }
-    else if (t - now < 2 * 86_400_000) push(c, 1, 'RDV', `Prépare ton RDV avec ${prenom(c)}`, `RDV « ${a.title} » à venir — prépare-le et confirme.`, null, a.id)
+    if (t < now) { if (c.kind !== 'PARTENAIRE') push(c, 1, 'DEBRIEF', `Débriefe ton RDV avec ${prenom(c)}`, `RDV passé non débriefé. Saisis le résultat pour débloquer la suite.`, null, a.id) }
+    else if (t - now < 2 * 86_400_000) push(c, 1, 'RDV', `Prépare ton RDV avec ${prenom(c)}`, `RDV « ${a.title} » à venir. Prépare-le et confirme.`, null, a.id)
   }
   for (const r of relances) {
     const c = byId.get(r.contactId); if (!c) continue
@@ -227,28 +227,28 @@ async function calculerPlan(userId: string) {
     const stale = days !== null && days >= 5
     const channel = c.phone ? 'WHATSAPP' : c.email ? 'EMAIL' : null
     if (c.kind === 'PARTENAIRE') {
-      if (c.partnerStage === 'DEMARRAGE') push(c, 2, 'MESSAGE', `Accompagne le démarrage de ${prenom(c)}`, `Nouveau partenaire — cadre ses 48h et ses premières actions.`, channel)
+      if (c.partnerStage === 'DEMARRAGE') push(c, 2, 'MESSAGE', `Accompagne le démarrage de ${prenom(c)}`, `Nouveau partenaire. Cadre ses 48h et ses premières actions.`, channel)
       else push(c, 4, 'MESSAGE', `Soutiens ${prenom(c)}`, `Reste présent, valorise sa progression (Go Pro · Skill 6).`, channel)
       continue
     }
-    if (c.kind === 'CLIENT') { push(c, 4, 'MESSAGE', `Prends des nouvelles de ${prenom(c)}`, stale ? `Client sans contact depuis ${days}j — relance / propose l'opportunité.` : `Fidélise ou propose l'opportunité (upsell).`, channel); continue }
+    if (c.kind === 'CLIENT') { push(c, 4, 'MESSAGE', `Prends des nouvelles de ${prenom(c)}`, stale ? `Client sans contact depuis ${days}j. Relance / propose l'opportunité.` : `Fidélise ou propose l'opportunité (upsell).`, channel); continue }
     // PROSPECT
     switch (c.prospectStage) {
       case 'CLOSING':
-        push(c, 2, 'MESSAGE', `Close ${prenom(c)}`, `En phase de décision — propose-lui de démarrer maintenant.`, channel); break
+        push(c, 2, 'MESSAGE', `Close ${prenom(c)}`, `En phase de décision. Propose-lui de démarrer maintenant.`, channel); break
       case 'SUIVI':
-        if (c.exposures >= 4) push(c, 2, 'MESSAGE', `Tente le closing avec ${prenom(c)}`, `${c.exposures} expositions — c'est le moment de proposer de décider.`, channel)
+        if (c.exposures >= 4) push(c, 2, 'MESSAGE', `Tente le closing avec ${prenom(c)}`, `${c.exposures} expositions. C'est le moment de proposer de décider.`, channel)
         else push(c, 4, 'MESSAGE', `Continue le suivi de ${prenom(c)}`, `${c.exposures} exposition${c.exposures > 1 ? 's' : ''} — encore un contact ou deux avant de closer.`, channel)
         break
       case 'PRESENTATION':
-        push(c, 4, 'MESSAGE', `Fais le suivi de ${prenom(c)}`, `« La fortune est dans le suivi » — reviens vers lui/elle.`, channel); break
+        push(c, 4, 'MESSAGE', `Fais le suivi de ${prenom(c)}`, `« La fortune est dans le suivi ». Reviens vers lui/elle.`, channel); break
       case 'INVITATION':
         // Non relancé = le moment de PRÉSENTER (format « présenter = support » : le flux chat propose de joindre un support).
         if (stale) push(c, 4, 'MESSAGE', `Relance ton invitation à ${prenom(c)}`, `Invité il y a ${days}j sans suite.`, channel)
-        else push(c, 3, 'PRESENTER', `Propose une présentation à ${prenom(c)}`, `A réagi — propose d'en voir plus, support à l'appui.`, channel)
+        else push(c, 3, 'PRESENTER', `Propose une présentation à ${prenom(c)}`, `A réagi. Propose d'en voir plus, support à l'appui.`, channel)
         break
       default: // NOUVEAU
-        push(c, 3, 'MESSAGE', `Invite ${prenom(c)}`, `Nouveau dans ta liste — lance la conversation et crée la curiosité.`, channel)
+        push(c, 3, 'MESSAGE', `Invite ${prenom(c)}`, `Nouveau dans ta liste. Lance la conversation et crée la curiosité.`, channel)
     }
   }
 

@@ -285,7 +285,7 @@ export function prochainPas(c: {
         : `A réagi à ton invitation. Propose d'en voir plus.`
     default:
       return j === null
-        ? `Dans ta liste, rien d'envoyé. Lance la conversation.`
+        ? `Dans ta liste, rien d’envoyé. Lance la conversation.`
         : // ⚠️ PAS « Nouveau dans ta liste » : « nouveau » s'accorde. Et pas
           // non plus « Nouveau nom », qui serait juste — le garde ne sait pas
           // distinguer les deux, et une exception qu'on lui apprend est une
