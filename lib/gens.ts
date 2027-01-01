@@ -235,59 +235,62 @@ export function prochainPas(c: {
    * monde — c'est exactement la technique de `lib/portrait.ts`, et
    * `scripts/verifier-portrait.mjs` tient les deux au `prebuild`.
    */
+  // 🔴 DEUX PHRASES, UN POINT — JAMAIS DE TIRET ENTRE ELLES (règle d'affichage,
+  // Patrice 1ᵉʳ janv. 2027). L'observation et l'action se séparent par un point
+  // et une majuscule, jamais par un tiret cadratin, dans toutes les phrases ci-dessous.
   if (c.kind === 'PARTENAIRE') {
     if (c.partnerStage === 'DEMARRAGE') {
       // Le texte de `.ai` disait « cadre ses 48 premières heures » quel que
       // soit le temps écoulé. Vu sur de vraies données, ça donnait cette
       // phrase au-dessus de « dernier échange 94 j ». Un coach qui ignore
       // trois mois de silence n'est pas crédible.
-      if (jamais) return `En démarrage, aucun contact — ses 48 premières heures commencent maintenant.`
+      if (jamais) return `En démarrage, aucun contact. Ses 48 premières heures commencent maintenant.`
       // ⚠️ RACCOURCIE le 7 novembre 2026. C'était la seule phrase sur 31 à
       // prendre TROIS lignes (107 px contre 89), et c'est un texte à moi,
       // pas une donnée : on le réécrit plutôt que de le couper. La raison
       // est gardée — le lancement a calé — en quatre mots au lieu de neuf.
       return dort
-        ? `En démarrage, sans nouvelles ${depuis} — son lancement a calé, reprends contact.`
-        : `Démarrage récent — cadre ses 48 premières heures.`
+        ? `En démarrage, sans nouvelles ${depuis}. Son lancement a calé, reprends contact.`
+        : `Démarrage récent. Cadre ses 48 premières heures.`
     }
-    if (jamais) return `Partenaire, aucun contact — reste présent, valorise sa progression.`
+    if (jamais) return `Partenaire, aucun contact. Reste présent, valorise sa progression.`
     return dort
-      ? `Partenaire sans nouvelles ${depuis} — reste présent, valorise sa progression.`
-      : `Partenaire en activité — sois présent, c'est là que la duplication se joue.`
+      ? `Partenaire sans nouvelles ${depuis}. Reste présent, valorise sa progression.`
+      : `Partenaire en activité. Sois présent, c'est là que la duplication se joue.`
   }
   if (c.kind === 'CLIENT') {
-    if (jamais) return `Aucun contact depuis l'achat — prends des nouvelles, ou propose l'activité.`
+    if (jamais) return `Aucun contact depuis l'achat. Prends des nouvelles, ou propose l'activité.`
     return dort
-      ? `Sans contact ${depuis} — prends des nouvelles, ou propose l'activité.`
+      ? `Sans contact ${depuis}. Prends des nouvelles, ou propose l'activité.`
       : `Fidélise, et garde la porte de l'activité ouverte.`
   }
 
   switch (c.prospectStage) {
     case 'CLOSING':
-      return `En phase de décision — propose-lui de démarrer maintenant.`
+      return `En phase de décision. Propose-lui de démarrer maintenant.`
     case 'SUIVI':
       return c.exposures >= 4
-        ? `${c.exposures} expositions — c'est le moment de proposer de décider.`
-        : `${c.exposures} exposition${c.exposures > 1 ? 's' : ''} — encore un contact ou deux avant de conclure.`
+        ? `${c.exposures} expositions. C'est le moment de proposer de décider.`
+        : `${c.exposures} exposition${c.exposures > 1 ? 's' : ''}. Encore un contact ou deux avant de conclure.`
     case 'PRESENTATION':
-      if (jamais) return `Présentation faite, sans suite — la fortune est dans le suivi.`
+      if (jamais) return `Présentation faite, sans suite. La fortune est dans le suivi.`
       return dort
-        ? `Présentation faite ${quand}, sans suite — la fortune est dans le suivi.`
-        : `Présentation faite — reviens vers cette personne, le suivi décide de tout.`
+        ? `Présentation faite ${quand}, sans suite. La fortune est dans le suivi.`
+        : `Présentation faite. Reviens vers cette personne, le suivi décide de tout.`
     case 'INVITATION':
       // ⚠️ « Invité » s'accorde, « Invitation envoyée » non.
       if (jamais) return `Invitation envoyée, aucune relance.`
       return dort
         ? `Invitation envoyée ${quand}, aucune relance.`
-        : `A réagi à ton invitation — propose d'en voir plus.`
+        : `A réagi à ton invitation. Propose d'en voir plus.`
     default:
       return j === null
-        ? `Dans ta liste, rien d'envoyé — lance la conversation.`
+        ? `Dans ta liste, rien d'envoyé. Lance la conversation.`
         : // ⚠️ PAS « Nouveau dans ta liste » : « nouveau » s'accorde. Et pas
           // non plus « Nouveau nom », qui serait juste — le garde ne sait pas
           // distinguer les deux, et une exception qu'on lui apprend est une
           // porte qu'on lui ouvre.
-          `Dans ta liste depuis peu — crée la curiosité.`
+          `Dans ta liste depuis peu. Crée la curiosité.`
   }
 }
 
